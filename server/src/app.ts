@@ -11,6 +11,8 @@ import { adminRouter, createAdminAuth, createJsonStore, serveSpa, type AdminAuth
 import { canDirectPlay, DEFAULT_NAME, isProfileId, normaliseServerUrl, type AdminState, type CertOffer, type ServerStatus, type PublicState, type StaffState, type TestResult, type TrackChoice } from "@movies/shared";
 import { venueName } from "./bargames.js";
 import { VERSION } from "./config.js";
+import type { VenueOpenState } from "@bargames/sdk";
+import { cleanCloseStop, Closing } from "./closing.js";
 import { warmHls } from "./warm.js";
 import { QUALITIES, type Quality } from "@movies/shared";
 import { createHttp, normaliseFingerprint, probeCertificate, type Http } from "./http.js";
@@ -42,6 +44,8 @@ export interface AppOptions {
   probeCert?: typeof probeCertificate;
   /** Tests: what counts as a slow start when timing the server's stream. */
   warmSlowStartMs?: number;
+  /** Tests: the venue's business hours. */
+  venueOpen?: () => Promise<VenueOpenState>;
   /** Tests: how long a TV may say "playing" with no place in the movie. */
   noPictureMs?: number;
 }
@@ -52,6 +56,7 @@ export interface MoviesApp {
   auth: AdminAuth;
   player: Player;
   video: VideoOut;
+  closing: Closing;
   close(): Promise<void>;
 }
 
@@ -134,6 +139,16 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   });
   const voteTimer = setInterval(() => void vote.tick(), 2000);
   voteTimer.unref();
+  // Closing time: what's still on a while after the venue closes is stopped (SDK 0.24.0).
+  const closing = new Closing({
+    now: o.now ?? Date.now,
+    venueOpen: o.venueOpen ?? (() => bg.venueOpen()),
+    setting: () => store.settings.closeStop,
+    stopAll: () => player.stopAll(),
+  });
+  const closingTimer = setInterval(() => void closing.tick(), 60_000);
+  closingTimer.unref();
+  void closing.tick();
   player.start();
   void player.tvs(true);
   registerMedia({ bg, player, source, ready });
@@ -298,7 +313,9 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   admin.get(
     "/state",
     safe(async (_req, res) => {
-      const body: AdminState = { ...(await staffState()), settings: { name: store.settings.name } };
+      // Fresh hours for the settings page (the timer only looks once a minute).
+      await closing.tick();
+      const body: AdminState = { ...(await staffState()), settings: { name: store.settings.name, closeStop: store.settings.closeStop, hours: { known: closing.known, ...(closing.why ? { why: closing.why } : {}), ...(closing.stopsAt() != null ? { stopsAt: new Date(closing.stopsAt()!).toISOString() } : {}) } } };
       res.set("Cache-Control", "no-store");
       res.json(body);
     }),
@@ -506,6 +523,10 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     safe(async (req, res) => {
       const b = (req.body ?? {}) as Record<string, unknown>;
       if (b.name !== undefined) store.settings.name = str(b.name, 60);
+      if (b.closeStop !== undefined) {
+        store.settings.closeStop = cleanCloseStop(b.closeStop, store.settings.closeStop);
+        log.info("settings", "stop after closing time", { on: store.settings.closeStop.on, minutes: store.settings.closeStop.minutes });
+      }
       await store.saveSettings();
       refreshName();
       res.json({ ok: true });
@@ -678,9 +699,11 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     auth,
     player,
     video,
+    closing,
     async close() {
       clearInterval(attentionTimer);
       clearInterval(voteTimer);
+      clearInterval(closingTimer);
       await player.close();
       auth.close();
     },

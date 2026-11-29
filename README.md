@@ -31,6 +31,10 @@ Three pages:
 when the server can't convert 4K fast enough or the TV won't show it. Staff can also pick
 Original (never shrunk), 1080p or 720p, before or during a movie.
 
+**Closing time:** a movie still on a TV after the venue closes is stopped (1 hour after
+closing unless staff pick another wait, or switch it off, in settings). It uses the business
+hours set in the box admin.
+
 **With no media server**, the app still runs the guest page: staff type tonight's movies and
 the movies for a vote by hand, and put the winner on themselves.
 

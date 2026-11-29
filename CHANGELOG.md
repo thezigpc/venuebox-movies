@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0 (2026-11-29)
+- **Movies stop after closing time.** SDK 0.24.0 (box 0.35.0) brings the venue's business
+  hours. Whatever is still on a TV a while after the venue closes is stopped, with its
+  resume point kept, so a movie isn't left paused all night.
+  - Settings → Closing time: on or off, and how long after closing (at closing time up to
+    4 hours after; 1 hour to begin with).
+  - It follows tonight's hours, special dates and "close 2 h later" included.
+  - It happens once a night: a movie staff start after that isn't stopped.
+  - With no business hours set, or on an older box, nothing is stopped; the settings page
+    says so.
+
 ## 0.6.2 (2026-11-29)
 - **A video left on is let go.** The box (0.34.0) stops a TV whose video made no progress
   for 2 hours (5 hours for a TV that doesn't say where it is). Movies now:

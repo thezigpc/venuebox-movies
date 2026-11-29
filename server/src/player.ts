@@ -621,6 +621,17 @@ export class Player {
     }
   }
 
+  /** Closing time: stops every TV that has something on, keeping the resume points. Answers their names. */
+  async stopAll(): Promise<string[]> {
+    const names: string[] = [];
+    for (const s of [...this.sessions.values()]) {
+      if (!s.current) continue;
+      names.push(s.tvName);
+      await this.end(s.displayId, { emit: true, stopTv: true });
+    }
+    return names;
+  }
+
   /** Ends a TV's session: tells the server where it stopped, optionally stops the TV. */
   async end(displayId: string, o: { emit: boolean; stopTv: boolean; message?: string }): Promise<void> {
     const s = this.sessions.get(displayId);

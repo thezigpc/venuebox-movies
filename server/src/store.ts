@@ -9,6 +9,7 @@ import { chmod } from "node:fs/promises";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createJsonStore, type JsonStore } from "@bargames/gamekit/server";
 import { isProfileId, type TonightEntry, type TvProfileId } from "@movies/shared";
+import { cleanCloseStop, DEFAULT_CLOSE_STOP, type CloseStop } from "./closing.js";
 
 export interface TvSettings {
   /** Set by staff; absent: chosen from what the box says the TV is. */
@@ -32,6 +33,8 @@ export interface Settings {
   tvs: Record<string, TvSettings>;
   /** "Playing tonight", typed by staff for the guest page. */
   tonight: TonightEntry[];
+  /** Stop what's on the TVs this long after closing time (the venue's business hours). */
+  closeStop: CloseStop;
 }
 
 export interface Secrets {
@@ -51,7 +54,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 export class Store {
   readonly json: JsonStore;
-  settings: Settings = { name: "", source: "jellyfin", serverUrl: null, pin: null, serverName: "", serverVersion: "", tvs: {}, tonight: [] };
+  settings: Settings = { name: "", source: "jellyfin", serverUrl: null, pin: null, serverName: "", serverVersion: "", tvs: {}, tonight: [], closeStop: { ...DEFAULT_CLOSE_STOP } };
   secrets: Secrets = { deviceId: "", posterKey: "", jellyfin: null };
 
   constructor(readonly dir: string) {
@@ -61,7 +64,7 @@ export class Store {
   async init(): Promise<void> {
     const s = await this.json.read<Settings>("settings.json", isObj as unknown as (v: unknown) => v is Settings);
     if (s) {
-      this.settings = { ...this.settings, ...s, tvs: isObj(s.tvs) ? (s.tvs as Settings["tvs"]) : {}, tonight: Array.isArray(s.tonight) ? s.tonight.filter((e) => isObj(e) && typeof e.id === "string" && typeof e.title === "string") : [] };
+      this.settings = { ...this.settings, ...s, tvs: isObj(s.tvs) ? (s.tvs as Settings["tvs"]) : {}, tonight: Array.isArray(s.tonight) ? s.tonight.filter((e) => isObj(e) && typeof e.id === "string" && typeof e.title === "string") : [], closeStop: cleanCloseStop(s.closeStop) };
       for (const t of Object.values(this.settings.tvs)) if (t.profile && !isProfileId(t.profile)) delete t.profile;
     }
     const sec = await this.json.read<Secrets>("secrets.json", isObj as unknown as (v: unknown) => v is Secrets);

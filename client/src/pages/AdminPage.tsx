@@ -248,6 +248,70 @@ function TvsCard({ state, notify, reload }: { state: AdminState; notify: Notify;
   );
 }
 
+const CLOSE_WAITS: [number, string][] = [
+  [0, "At closing time"],
+  [15, "15 minutes after closing"],
+  [30, "30 minutes after closing"],
+  [60, "1 hour after closing"],
+  [90, "1½ hours after closing"],
+  [120, "2 hours after closing"],
+  [180, "3 hours after closing"],
+  [240, "4 hours after closing"],
+];
+
+/** Closing time: stop what's still on the TVs a while after the venue closes. */
+function ClosingCard({ state, notify, reload }: { state: AdminState; notify: Notify; reload: () => Promise<void> }) {
+  const { closeStop, hours } = state.settings;
+  const [busy, setBusy] = useState(false);
+  const save = async (next: { on: boolean; minutes: number }) => {
+    setBusy(true);
+    try {
+      await api.saveSettings({ closeStop: next });
+      await reload();
+      notify("Saved.");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "That didn't save.", true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const waits = CLOSE_WAITS.some(([m]) => m === closeStop.minutes) ? CLOSE_WAITS : [...CLOSE_WAITS, [closeStop.minutes, `${closeStop.minutes} minutes after closing`] as [number, string]];
+  return (
+    <section className="card">
+      <h2>Closing time</h2>
+      <p className="muted">
+        A movie still on a TV after the venue closes is stopped, so nothing sits paused all night. Its place is kept, so it can be picked up again. A movie staff start after that
+        isn't stopped.
+      </p>
+      <label className="check">
+        <input type="checkbox" checked={closeStop.on} disabled={busy} onChange={(e) => void save({ ...closeStop, on: e.target.checked })} /> Stop movies after closing time
+      </label>
+      {closeStop.on && (
+        <label className="mv-field">
+          <span className="mv-field-label">When</span>
+          <select value={closeStop.minutes} disabled={busy} onChange={(e) => void save({ ...closeStop, minutes: Number(e.target.value) })}>
+            {waits.map(([m, words]) => (
+              <option key={m} value={m}>
+                {words}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {closeStop.on && hours.known && hours.stopsAt && <p className="muted small">Tonight: movies stop at {new Date(hours.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>}
+      {closeStop.on && !hours.known && (
+        <p className="muted small">
+          {hours.why === "not-set"
+            ? "The venue's business hours aren't set yet, so nothing is stopped. Set them in the box admin: Venue → Business hours."
+            : hours.why === "no-timezone"
+              ? "The venue's time zone isn't set in the box admin, so nothing is stopped."
+              : "This needs a box that keeps business hours (box 0.35.0 or newer). Until then nothing is stopped at closing time."}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function AdminPage() {
   const venue = useVenue();
   const { phase, check, signOut } = useStaffAuth();
@@ -302,6 +366,7 @@ export function AdminPage() {
             <ServerCard state={state} reload={reload} notify={notify} />
             <SignInCard state={state} reload={reload} notify={notify} />
             <TvsCard state={state} notify={notify} reload={reload} />
+            <ClosingCard state={state} notify={notify} reload={reload} />
             <p className="muted small center">Plex (on the same server) is planned: Jellyfin only for now.</p>
           </main>
         )}

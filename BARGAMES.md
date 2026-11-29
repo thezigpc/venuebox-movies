@@ -1,7 +1,7 @@
-# Bar Games integration report: Movies 0.6.2
+# Bar Games integration report: Movies 0.7.0
 
 - **Level:** 3, an app and a media provider.
-- **SDK:** 0.19.0.
+- **SDK:** 0.24.0.
   - Box 0.27.0: `bg.playVideo` / `videoControl` / `videoStatus`, `bg.tvs()[].video`, and
     the standard `video_started` / `video_stopped` events.
   - Box 0.28.0: Venuebox apps, `video: { kind: "venuebox", model, formats }`.

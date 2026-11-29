@@ -261,5 +261,11 @@ export interface StaffState {
 }
 
 export interface AdminState extends StaffState {
-  settings: { name: string };
+  settings: {
+    name: string;
+    /** Stop what's on the TVs this many minutes after closing time. */
+    closeStop: { on: boolean; minutes: number };
+    /** The venue's business hours as the box gives them: `stopsAt` (ISO) while a closing time is ahead. */
+    hours: { known: boolean; why?: "not-set" | "no-timezone" | "unsupported"; stopsAt?: string };
+  };
 }

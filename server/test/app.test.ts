@@ -3,7 +3,7 @@ import { after, afterEach, before, beforeEach, describe, test } from "node:test"
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { Card, ItemDetail, Library, Page, PublicState, StaffState } from "@movies/shared";
+import type { AdminState, Card, ItemDetail, Library, Page, PublicState, StaffState } from "@movies/shared";
 import { Vote } from "../src/vote.js";
 import { connect, fakeJellyfin, PASSWORD, startApp, TOKEN, USER, type FakeJellyfin, type TestApp, MOVIES } from "./fakes.js";
 
@@ -332,6 +332,59 @@ describe("playing", () => {
       clock += 2 * 3600_000 + 11 * 60_000;
       await own.app.player.tick();
       assert.equal(await tvNow("atv"), null);
+    } finally {
+      await own.close();
+    }
+  });
+
+  test("closing time: what's on is stopped a while after the venue closes, once", async () => {
+    let clock = Date.parse("2026-11-29T20:00:00Z");
+    const closes = Date.parse("2026-11-29T23:00:00Z");
+    let hours: { known: boolean; open: boolean; closesAt?: string; why?: "not-set" } = { known: false, open: false, why: "not-set" };
+    const own = await startApp({ now: () => clock, venueOpen: async () => hours });
+    const on = async (id: string) => (await own.api<AdminState>("GET", "/api/admin/state")).body.tvs.find((x) => x.displayId === id)!.now;
+    try {
+      await connect(own, jf);
+      let st = (await own.api<AdminState>("GET", "/api/admin/state")).body;
+      assert.deepEqual(st.settings.closeStop, { on: true, minutes: 60 });
+      assert.deepEqual(st.settings.hours, { known: false, why: "not-set" });
+      // No business hours: nothing is ever stopped.
+      await own.api("POST", "/api/admin/play", { displayId: "atv", itemId: "m2", resume: false });
+      own.tvs.statuses.set("atv", { state: "paused", position: 300 });
+      await own.app.player.tick();
+      clock += 3 * 3600_000;
+      await own.app.closing.tick();
+      assert.ok(await on("atv"));
+      // Open until 23:00, stop 30 minutes after.
+      clock = Date.parse("2026-11-29T22:00:00Z");
+      hours = { known: true, open: true, closesAt: new Date(closes).toISOString() };
+      assert.equal((await own.api("PUT", "/api/admin/settings", { closeStop: { minutes: 30 } })).status, 200);
+      await own.app.closing.tick();
+      st = (await own.api<AdminState>("GET", "/api/admin/state")).body;
+      assert.deepEqual(st.settings.closeStop, { on: true, minutes: 30 });
+      assert.equal(st.settings.hours.stopsAt, new Date(closes + 30 * 60_000).toISOString());
+      hours = { known: true, open: false };
+      clock = closes + 29 * 60_000;
+      await own.app.closing.tick();
+      assert.ok(await on("atv"), "not yet");
+      clock = closes + 30 * 60_000;
+      await own.app.closing.tick();
+      assert.equal(await on("atv"), null);
+      assert.equal(own.tvs.controls.at(-1)!.action, "stop");
+      assert.equal(jf.reports.filter((r) => r.kind === "/Stopped").at(-1)!.body.PositionTicks, 300 * 1e7, "the resume point is kept");
+      // A movie staff start after that is theirs: left alone.
+      await own.api("POST", "/api/admin/play", { displayId: "atv", itemId: "m2", resume: false });
+      clock += 3600_000;
+      await own.app.closing.tick();
+      assert.ok(await on("atv"));
+      // Switched off: the next night stops nothing.
+      await own.api("PUT", "/api/admin/settings", { closeStop: { on: false } });
+      hours = { known: true, open: true, closesAt: new Date(closes + 86400_000).toISOString() };
+      await own.app.closing.tick();
+      hours = { known: true, open: false };
+      clock = closes + 86400_000 + 5 * 3600_000;
+      await own.app.closing.tick();
+      assert.ok(await on("atv"));
     } finally {
       await own.close();
     }
