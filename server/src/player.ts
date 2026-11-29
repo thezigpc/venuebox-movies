@@ -52,6 +52,10 @@ interface Current {
   shrunkTo?: number;
   /** The TV reported a place in the movie at least once. */
   gotPosition: boolean;
+  /** When the place in the movie last moved (the start, until it does). */
+  movedAt: number;
+  /** Reports to the media server that failed in a row (the log says so once, then now and then). */
+  reportFails: number;
   /** The last audio and subtitle the TV reported, to spot changes made on the TV. */
   seenAudio?: string;
   seenSubtitle?: string | null;
@@ -150,6 +154,16 @@ export interface PlayerOptions {
  * staff must have an answer in words before that.
  */
 const READY_BUDGET_MS = 48_000;
+
+/**
+ * A video left on. The box (0.34.0) stops a TV whose video made no progress for 2 hours, or
+ * 5 hours for a TV that never says where it is. We let go a little later by the same rule, so
+ * a session also ends on an older box, or when the box's stop never shows in the status.
+ */
+const IDLE_MS = 2 * 3600_000 + 10 * 60_000;
+const IDLE_NO_PLACE_MS = 5 * 3600_000 + 10 * 60_000;
+/** A "stopped" this long after the picture last moved isn't a movie ending: nothing follows it. */
+const STALE_END_MS = 10 * 60_000;
 
 /** Below this many seconds of video per second, a conversion can't be trusted to keep up. */
 const MIN_SPEED = 1.5;
@@ -402,6 +416,8 @@ export class Player {
       big,
       ...(shrunkTo ? { shrunkTo } : {}),
       gotPosition: false,
+      movedAt: now,
+      reportFails: 0,
     };
     log.info("player", "playing", { tv: tv.name, title, method: pb.session.method, why: pb.reasons.join("; ") || undefined, startAt: pb.startAt, audio: pb.audioIndex, subtitle: pb.subtitleIndex ?? undefined, quality: quality === "auto" ? undefined : quality });
     await source.reportStart(pb.session, { positionSec: pb.startAt ?? 0 }).catch((err) => log.warn("player", "report start failed", { err: String(err) }));
@@ -627,8 +643,12 @@ export class Player {
     try {
       if (kind === "stop") await source.reportStop(c.session, p);
       else await source.reportProgress(c.session, p);
+      c.reportFails = 0;
     } catch (err) {
-      if (!(err instanceof SourceError && err.kind === "not-found")) log.warn("player", `report ${kind} failed`, { err: String(err) });
+      if (err instanceof SourceError && err.kind === "not-found") return;
+      // A server that is away fails every report: say so once, then every 30th time.
+      c.reportFails += 1;
+      if (c.reportFails === 1 || c.reportFails % 30 === 0) log.warn("player", `report ${kind} failed`, { err: String(err), times: c.reportFails });
     }
   }
 
@@ -656,6 +676,7 @@ export class Player {
     if (this.sessions.get(s.displayId) !== s || s.current !== c) return; // replaced meanwhile
     const now = this.now();
     if (typeof st.position === "number") {
+      if (Math.abs(st.position - c.position) >= 1) c.movedAt = now;
       c.position = st.position;
       if (!c.gotPosition) {
         // One line per play: how long the TV took to show where it is.
@@ -704,6 +725,12 @@ export class Player {
       await this.remoteAsked(s, c, st.remote);
       if (s.current !== c) return;
     }
+    if ((st.state === "playing" || st.state === "paused") && now - c.movedAt >= (c.gotPosition ? IDLE_MS : IDLE_NO_PLACE_MS)) {
+      // Left on: paused, or stuck on one second, for hours. Keep the resume point and let go.
+      log.info("player", "left on with nothing moving: stopped", { tv: s.tvName, title: c.title, position: Math.round(c.position) });
+      await this.end(s.displayId, { emit: true, stopTv: true });
+      return;
+    }
     if (st.state === "playing" || st.state === "paused") {
       c.seen = true;
       const changed = c.state !== st.state;
@@ -725,7 +752,10 @@ export class Player {
       return;
     }
     const nearEnd = c.durationSec ? c.position >= c.durationSec - Math.min(120, c.durationSec * 0.05) : false;
-    if (nearEnd) {
+    // Stopped long after the picture last moved (the box ends a video left on, even one paused
+    // in the credits): that is not a movie ending, so nothing may start after it.
+    const stale = now - c.movedAt >= STALE_END_MS;
+    if (nearEnd && !stale) {
       // Finished: the server marks it watched; go on to the next one in the queue.
       if (c.durationSec) c.position = c.durationSec;
       await this.report("stop", c);
@@ -747,7 +777,7 @@ export class Player {
       await Promise.resolve(this.o.onFinished?.(s.displayId)).catch((err) => log.warn("player", "after-the-movie step failed", { err: String(err) }));
       return;
     }
-    // Stopped part-way on the TV itself (its remote): keep the resume point, let go.
+    // Stopped part-way on the TV itself (its remote), or by the box: keep the resume point, let go.
     log.info("player", "stopped on the TV", { tv: s.tvName, title: c.title, position: Math.round(c.position) });
     await this.end(s.displayId, { emit: true, stopTv: false });
   }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.2 (2026-11-29)
+- **A video left on is let go.** The box (0.34.0) stops a TV whose video made no progress
+  for 2 hours (5 hours for a TV that doesn't say where it is). Movies now:
+  - starts nothing after such a stop: a "stopped" more than 10 minutes after the picture
+    last moved is not a movie ending, so the next episode doesn't begin by itself hours
+    later (before, a series paused in the credits would have gone on);
+  - ends its own session by the same rule 10 minutes after the box would (for older boxes):
+    it stops the TV, keeps the resume point and frees the server's conversion.
+- A media server that is away no longer fills the log: a failed progress report is logged
+  once, then every 30th time.
+
 ## 0.6.1 (2026-11-27)
 - The "playing for a minute with no place in the movie" fallback now only applies to a TV
   that has reported its place at least once since the app started. A player that never

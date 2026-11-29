@@ -84,7 +84,10 @@ doubletake or screen capture for movies.
 - Events: standard `video_started { tv, title }` / `video_stopped { tv }`.
 - SDK 0.18.2: `kind: "local"` (a screen on the box, mpv). `formats` wins whatever the kind
   (`profileFor`, `canSeek`).
-- Vendored SDK 0.19.0 (Movies 0.6.1).
+- Vendored SDK 0.19.0 (Movies 0.6.2; SDK 0.23.0 exists, nothing in it needed yet).
+- The box (0.34.0) stops a video with no progress for 2 h (5 h with no `position`). A
+  "stopped" long after the picture last moved (`STALE_END_MS`) never starts the next in a
+  queue; `IDLE_MS` ends our own session by the same rule (player.ts).
 - The box's gateway gives every request 60 s: `READY_BUDGET_MS` (player.ts) keeps a play under it.
   An Apple TV's status may say "playing" with no `position` (the box's helper): the
   no-picture fallback only trusts TVs in `Player.reportsPosition`.

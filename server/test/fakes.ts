@@ -305,11 +305,11 @@ export interface TestApp {
   close(): Promise<void>;
 }
 
-export async function startApp(o: { core?: FakeCore; video?: VideoOut; warmSlowStartMs?: number; noPictureMs?: number } = {}): Promise<TestApp> {
+export async function startApp(o: { core?: FakeCore; video?: VideoOut; warmSlowStartMs?: number; noPictureMs?: number; now?: () => number } = {}): Promise<TestApp> {
   const dir = await mkdtemp(path.join(os.tmpdir(), "movies-test-"));
   const bg = makeBarGames({ defaultName: "Movies", ...(o.core ? { coreUrl: o.core.url, token: CORE_TOKEN } : {}) });
   const tvs = new FakeTvs();
-  const app = await createApp({ dataDir: dir, bg, adminPassword: ADMIN_PW, video: o.video ?? tvs, http: createHttp(), pollMs: 60_000, warmSlowStartMs: o.warmSlowStartMs ?? 60_000, ...(o.noPictureMs != null ? { noPictureMs: o.noPictureMs } : {}) });
+  const app = await createApp({ dataDir: dir, bg, adminPassword: ADMIN_PW, video: o.video ?? tvs, http: createHttp(), pollMs: 60_000, warmSlowStartMs: o.warmSlowStartMs ?? 60_000, ...(o.noPictureMs != null ? { noPictureMs: o.noPictureMs } : {}), ...(o.now ? { now: o.now } : {}) });
   const server = http.createServer(app.app);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

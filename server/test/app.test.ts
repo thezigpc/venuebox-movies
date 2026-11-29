@@ -297,6 +297,46 @@ describe("playing", () => {
     assert.equal(jf.reports.find((r) => r.kind === "/Stopped")!.body.PositionTicks, 300 * 1e7);
   });
 
+  test("a video left on: the box's late stop starts nothing; hours of nothing moving lets go", async () => {
+    let clock = Date.now();
+    const own = await startApp({ now: () => clock });
+    try {
+      await connect(own, jf);
+      const tvNow = async (id: string) => (await own.api<StaffState>("GET", "/api/admin/state")).body.tvs.find((x) => x.displayId === id)!.now;
+      // Paused in the credits of an episode; the box stops the TV two hours later.
+      await own.api("POST", "/api/admin/play", { displayId: "atv", itemId: "s1", resume: false });
+      own.tvs.statuses.set("atv", { state: "paused", position: 1790 });
+      await own.app.player.tick();
+      clock += 2 * 3600_000;
+      own.tvs.statuses.set("atv", { state: "stopped", position: 1790 });
+      await own.app.player.tick();
+      assert.equal(own.tvs.plays.length, 1, "the next episode doesn't start by itself hours later");
+      assert.equal(await tvNow("atv"), null);
+      // A TV that stays "paused" for hours (an older box): we stop it and let go.
+      await own.api("POST", "/api/admin/play", { displayId: "atv", itemId: "m2", resume: false });
+      own.tvs.statuses.set("atv", { state: "paused", position: 300 });
+      await own.app.player.tick();
+      clock += 2 * 3600_000;
+      await own.app.player.tick();
+      assert.ok(await tvNow("atv"), "two hours: not yet (the box goes first)");
+      clock += 11 * 60_000;
+      await own.app.player.tick();
+      assert.equal(await tvNow("atv"), null);
+      assert.equal(own.tvs.controls.at(-1)!.action, "stop");
+      // A TV that never says where it is gets five hours.
+      await own.api("POST", "/api/admin/play", { displayId: "atv", itemId: "m2", resume: false });
+      own.tvs.statuses.set("atv", { state: "playing" });
+      clock += 3 * 3600_000;
+      await own.app.player.tick();
+      assert.ok(await tvNow("atv"));
+      clock += 2 * 3600_000 + 11 * 60_000;
+      await own.app.player.tick();
+      assert.equal(await tvNow("atv"), null);
+    } finally {
+      await own.close();
+    }
+  });
+
   test("the TV reports an error: staff see it", async () => {
     await play("atv", "m2");
     t.tvs.statuses.set("atv", { state: "error", message: "unsupported format" });
