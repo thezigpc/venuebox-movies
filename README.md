@@ -38,7 +38,14 @@ hours set in the box admin.
 **The TV screen:** staff can cast it to a TV while it waits for a movie. It shows the live
 vote with a QR code to vote, the winner waiting, tonight's list and what's on the other TVs.
 When staff press play, the movie replaces it in the TV's own player. For now it shows the
-whole venue; per-TV content comes when the box can tell a cast page which TV it's on.
+whole venue; per-TV content comes when the box can tell a cast page which TV it's on. After a
+movie, the box puts back what the TV showed before (the venue's choice).
+
+**From the box admin** (box 0.50.0): a scene can include **Open a movie vote** for one TV, with
+how many movies, how many minutes, and whether the winner starts by itself (off by default).
+The movies staff lined up are used, topped up with random unwatched ones first. Right after
+staff cast Movies to a TV, the admin offers **Pick a movie**, which opens the staff page on
+that TV.
 
 **With no media server**, the app still runs the guest page: staff type tonight's movies and
 the movies for a vote by hand, and put the winner on themselves.

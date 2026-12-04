@@ -88,6 +88,8 @@ export interface MediaSource {
   collections(): Promise<Card[]>;
   browse(libraryId: string, page: number, pageSize?: number): Promise<Page<Card>>;
   search(q: string): Promise<Card[]>;
+  /** Up to count movies (no episodes) picked at random, unwatched ones first. */
+  randomMovies(count: number): Promise<Card[]>;
   /** Part-watched movies and episodes, the latest first ("carry on watching"). */
   resume(): Promise<Card[]>;
   item(id: string): Promise<ItemDetail>;

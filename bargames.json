@@ -2,11 +2,11 @@
   "id": "movies",
   "name": "Movies",
   "kind": "app",
-  "version": "0.8.0",
-  "image": "ghcr.io/thezigpc/movies:0.8.0",
+  "version": "0.9.0",
+  "image": "ghcr.io/thezigpc/movies:0.9.0",
   "port": 3017,
   "sdk": {
-    "version": "0.31.0",
+    "version": "0.32.0",
     "level": 3
   },
   "routes": {
@@ -26,8 +26,22 @@
   "commands": [
     "media_list",
     "media_play",
-    "media_stop"
+    "media_stop",
+    "x-vote-open"
   ],
+  "sceneActions": [
+    {
+      "command": "x-vote-open",
+      "label": "Open a movie vote",
+      "tv": "one",
+      "args": [
+        { "id": "movies", "label": "How many movies to vote on", "type": "number", "min": 2, "max": 6, "default": 4 },
+        { "id": "minutes", "label": "Minutes until the vote closes (0: staff close it)", "type": "number", "min": 0, "max": 120, "default": 10 },
+        { "id": "autoPlay", "label": "Start the winner by itself when the TV is free", "type": "boolean", "default": false }
+      ]
+    }
+  ],
+  "adminLinks": [{ "path": "/staff#tv={tv}", "name": "Pick a movie", "onCast": true }],
   "brandable": [
     "displayName",
     "accent"

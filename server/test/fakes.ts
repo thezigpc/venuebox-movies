@@ -72,9 +72,6 @@ const OTHER: J[] = [
   { Id: "lib-shows", Name: "Shows", Type: "CollectionFolder", CollectionType: "tvshows" },
   { Id: "lib-music", Name: "Music", Type: "CollectionFolder", CollectionType: "music" },
 ];
-const ALL = [...MOVIES, ...EPISODES, ...OTHER];
-const byId = (id: string) => ALL.find((x) => x.Id === id);
-
 export interface FakeJellyfin {
   url: string;
   /** Every request's method, path and Authorization header. */
@@ -84,6 +81,8 @@ export interface FakeJellyfin {
   isAdmin: boolean;
   /** Slows PlaybackInfo down (ms), to test what happens meanwhile. */
   playbackDelayMs: number;
+  /** This server's movies (a test may add some or take some away). */
+  movies: J[];
   /** The HLS: how long a part takes to arrive (ms), its status, and how many seconds each holds. */
   segmentMs: (u: URL, index: number) => number;
   segmentStatus: (u: URL, index: number) => number;
@@ -96,7 +95,9 @@ export interface FakeJellyfin {
 /** A pretend Jellyfin. basePath: served under it (a reverse proxy's /jellyfin). tls: https with the self-signed fixture. */
 export async function fakeJellyfin(o: { basePath?: string; tls?: boolean } = {}): Promise<FakeJellyfin> {
   const base = o.basePath ?? "";
-  const jf: FakeJellyfin = { url: "", requests: [], reports: [], serverId: "server-1", isAdmin: false, playbackDelayMs: 0, segmentMs: () => 0, segmentStatus: () => 200, segmentSec: 6, segments: [], close: async () => undefined };
+  const jf: FakeJellyfin = { url: "", requests: [], reports: [], serverId: "server-1", isAdmin: false, playbackDelayMs: 0, movies: [...MOVIES], segmentMs: () => 0, segmentStatus: () => 200, segmentSec: 6, segments: [], close: async () => undefined };
+  const everything = () => [...jf.movies, ...EPISODES, ...OTHER];
+  const byId = (id: string) => everything().find((x) => x.Id === id);
   const handler = (req: http.IncomingMessage, res: http.ServerResponse) => {
     let raw = "";
     req.on("data", (c) => (raw += c));
@@ -140,7 +141,7 @@ export async function fakeJellyfin(o: { basePath?: string; tls?: boolean } = {})
       if (!auth.includes(`Token="${TOKEN}"`)) return void res.writeHead(401).end();
       if (p === "/Sessions/Logout") return void res.writeHead(204).end();
       if (p === "/Users/Me") return json({ Name: USER, Policy: { IsAdministrator: jf.isAdmin } });
-      if (p.startsWith("/Users/") && p.endsWith("/Items/Resume")) return json({ Items: MOVIES.filter((m) => Number((m.UserData as J | undefined)?.PlaybackPositionTicks) > 0) });
+      if (p.startsWith("/Users/") && p.endsWith("/Items/Resume")) return json({ Items: jf.movies.filter((m) => Number((m.UserData as J | undefined)?.PlaybackPositionTicks) > 0) });
       if (p === "/UserViews") return json({ Items: OTHER.filter((x) => x.Type === "CollectionFolder") });
       if (p.startsWith("/Sessions/Playing")) {
         jf.reports.push({ kind: p.replace("/Sessions/Playing", "") || "/Start", body: body ?? {} });
@@ -152,13 +153,15 @@ export async function fakeJellyfin(o: { basePath?: string; tls?: boolean } = {})
       }
       if (p === "/Items") {
         const types = (q.get("includeItemTypes") ?? "").split(",").filter(Boolean);
-        let items = ALL.filter((x) => !types.length || types.includes(String(x.Type)));
+        let items = everything().filter((x) => !types.length || types.includes(String(x.Type)));
         const parent = q.get("parentId");
         if (parent === "lib-movies") items = items.filter((x) => x.Type === "Movie");
         else if (parent === "lib-shows") items = items.filter((x) => x.Type === "Series" || x.Type === "Episode");
-        else if (parent === "b1") items = MOVIES;
+        else if (parent === "b1") items = jf.movies;
         const term = q.get("searchTerm");
         if (term) items = items.filter((x) => String(x.Name).toLowerCase().includes(term.toLowerCase()));
+        const played = q.get("isPlayed");
+        if (played != null) items = items.filter((x) => ((x.UserData as J | undefined)?.Played === true) === (played === "true"));
         const start = Number(q.get("startIndex") ?? 0);
         const limit = Number(q.get("limit") ?? 100);
         return json({ Items: items.slice(start, start + limit), TotalRecordCount: items.length });

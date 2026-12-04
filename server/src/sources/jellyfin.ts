@@ -418,6 +418,18 @@ export class JellyfinSource implements MediaSource {
     return (r.Items ?? []).map((it) => this.card(it)).sort((a, b) => (order[a.kind] ?? 3) - (order[b.kind] ?? 3));
   }
 
+  async randomMovies(count: number): Promise<Card[]> {
+    const n = Math.min(100, Math.max(0, Math.floor(count)));
+    const found = new Map<string, Card>();
+    // Unwatched first; watched ones only make up the number.
+    for (const played of [false, true]) {
+      if (found.size >= n) break;
+      const r = await this.get<{ Items?: JItem[] }>(`/Items?userId=${this.uid()}&recursive=true&includeItemTypes=Movie&sortBy=Random&isPlayed=${played}&enableImageTypes=Primary&imageTypeLimit=1&limit=${n}`);
+      for (const c of (r.Items ?? []).map((it) => this.card(it))) if (c.kind === "movie" && found.size < n) found.set(c.id, c);
+    }
+    return [...found.values()];
+  }
+
   private async raw(id: string): Promise<JItem> {
     try {
       return await this.get<JItem>(`/Items/${encodeURIComponent(id)}?userId=${this.uid()}`);

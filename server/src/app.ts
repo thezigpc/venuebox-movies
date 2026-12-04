@@ -18,6 +18,7 @@ import { QUALITIES, type Quality } from "@movies/shared";
 import { createHttp, normaliseFingerprint, probeCertificate, type Http } from "./http.js";
 import { log } from "./log.js";
 import { registerMedia } from "./media.js";
+import { registerSceneActions } from "./sceneActions.js";
 import { PlayError, Player } from "./player.js";
 import { checkPosterSig, PosterCache, posterPath, POSTER_WIDTHS } from "./posters.js";
 import { JellyfinSource } from "./sources/jellyfin.js";
@@ -152,6 +153,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   player.start();
   void player.tvs(true);
   registerMedia({ bg, player, source, ready });
+  registerSceneActions({ bg, vote, source, ready, tvs: () => player.tvs() });
 
   const auth = createAdminAuth({
     store: createJsonStore(o.dataDir),

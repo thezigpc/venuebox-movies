@@ -1,13 +1,14 @@
-# Bar Games integration report: Movies 0.8.0
+# Bar Games integration report: Movies 0.9.0
 
 - **Level:** 3, an app and a media provider.
-- **SDK:** 0.31.0.
+- **SDK:** 0.32.0.
   - Box 0.27.0: `bg.playVideo` / `videoControl` / `videoStatus`, `bg.tvs()[].video`, and
     the standard `video_started` / `video_stopped` events.
   - Box 0.28.0: Venuebox apps, `video: { kind: "venuebox", model, formats }`.
   - Box 0.28.1: `formats.ranges`.
   - Box 0.28.2: `kind: "local"`, a screen on the box. Formats are used whatever the kind.
   - Box 0.29.0: `playVideo.tracks`, `videoControl({audio}|{subtitle})`, `videoStatus.audio/subtitle/remote`.
+  - Box 0.50.0: `sceneActions` and `adminLinks[].onCast`.
 - **GameKit:** 0.10.6.
 - **Manifest:**
   - `id: movies`, port 3017, `routing.basePath: true`, `network.internet: true`;
@@ -88,6 +89,22 @@ The brief named them `movie_started` / `movie_stopped`. GameBroker asked for the
   - `linked` (ready), `starting`, `playing`, `paused` or `error`, from videoStatus;
   - `nowPlaying.title`, and `listName` = "N more from <collection>";
   - `itemId` is what was picked.
+
+## Scene steps (`sceneActions`, `server/src/sceneActions.ts`, 0.9.0)
+
+- **x-vote-open** "Open a movie vote", `tv: "one"`. Args: `movies` (2 to 6, default 4),
+  `minutes` (0 to 120, default 10; 0: staff close it), `autoPlay` (default false; only a
+  literal true counts).
+- The movies staff lined up stay, topped up with random library movies, unwatched first. A
+  vote that doesn't open leaves that list as it was.
+- Refuses with a sentence for the scene's run list: no TV, not connected, a vote open, a
+  winner waiting, an unknown TV, fewer than 2 movies.
+- Waits at most 3.5 s for the media server (the box gives a command 5 s).
+
+## Cast link (`adminLinks`, 0.9.0)
+
+- `{ "path": "/staff#tv={tv}", "name": "Pick a movie", "onCast": true }`: offered after staff
+  cast Movies to a TV. The staff page reads `#tv=` and chooses that TV.
 
 ## Container
 

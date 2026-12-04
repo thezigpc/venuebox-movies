@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.0 (2026-12-04)
+- SDK 0.32.0 (box 0.50.0).
+- **A scene step, "Open a movie vote".** Staff put it in a box scene and set how many movies
+  (2 to 6), the minutes until the vote closes (0: staff close it), and whether the winner
+  starts by itself (off unless staff turn it on). It takes one TV.
+  - The movies staff already lined up stay, topped up with random ones from the library,
+    unwatched first.
+  - It leaves an open vote, or a winner still waiting, as it is, and says so in the scene's
+    run list.
+- **"Pick a movie"** is offered in the box admin right after staff cast Movies to a TV, and
+  opens the staff page on that TV.
+- After a movie, the box puts back what the TV showed before (the venue's choice), so the TV
+  screen returns by itself when it was cast. Movies sends nothing for that.
+
 ## 0.8.0 (2026-12-04)
 - **A TV screen for the wait.** Staff can cast it to a TV while it waits for a movie (the
   box's TV view, `routes.table` "/tv").
