@@ -8,7 +8,7 @@ import path from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { BarGames } from "@bargames/sdk/server";
 import { adminRouter, createAdminAuth, createJsonStore, serveSpa, type AdminAuth } from "@bargames/gamekit/server";
-import { canDirectPlay, DEFAULT_NAME, isProfileId, normaliseServerUrl, type AdminState, type CertOffer, type ServerStatus, type PublicState, type StaffState, type TestResult, type TrackChoice } from "@movies/shared";
+import { canDirectPlay, DEFAULT_NAME, isProfileId, normaliseServerUrl, type AdminState, type CertOffer, type ServerStatus, type PublicState, type StaffState, type TestResult, type TrackChoice, type TvBoard } from "@movies/shared";
 import { venueName } from "./bargames.js";
 import { VERSION } from "./config.js";
 import type { VenueOpenState } from "@bargames/sdk";
@@ -293,6 +293,30 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   app.get("/api/public/state", (req, res) => {
     res.set("Cache-Control", "no-store");
     res.json(publicState(str(req.query.voter, 64) || undefined, bg.isStaff(req)));
+  });
+  // The TV screen: which TV it's on comes only from the box's signed screen header (a screen
+  // plugged into the box or a Venuebox app; cast TVs later, when the box gives each its own
+  // page). Never from the URL: that could be forged. Unknown: the whole venue.
+  app.get("/api/public/board", (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const want = bg.screen(req)?.id ?? "";
+    const tv = want ? player.cachedTvs().find((t) => t.id === want) : undefined;
+    const pub = publicState();
+    const st = vote.staffView();
+    const v = pub.vote;
+    const voteTv = st.displayId ?? st.winnerDisplayId;
+    const board: TvBoard = {
+      name: pub.name,
+      ...(tv ? { here: { name: tv.name } } : {}),
+      playing: pub.playing,
+      tonight: pub.tonight,
+      vote: v,
+      voteHere: !tv || !voteTv || voteTv === tv.id,
+    };
+    if (v?.winner && !v.open && (!tv || !st.winnerDisplayId || st.winnerDisplayId === tv.id)) {
+      board.upNext = { title: v.winner.title, votes: v.winner.votes, ...(v.winner.poster ? { poster: v.winner.poster } : {}), ...(st.winnerTvName ? { tvName: st.winnerTvName } : {}) };
+    }
+    res.json(board);
   });
   app.post("/api/public/vote", express.json({ limit: "2kb" }), (req, res) => {
     res.set("Cache-Control", "no-store");

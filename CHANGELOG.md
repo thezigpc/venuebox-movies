@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0 (2026-12-04)
+- **A TV screen for the wait.** Staff can cast it to a TV while it waits for a movie (the
+  box's TV view, `routes.table` "/tv").
+  - It shows the live vote (posters, vote counts, countdown, a QR code to the guest page),
+    the winner waiting ("Up next"), tonight's list and what's on the other TVs.
+  - When staff press play, the movie replaces it in the TV's own player.
+  - For now it shows the whole venue. Per-TV content comes when the box can tell a cast page
+    which TV it's on.
+- SDK 0.31.0.
+
 ## 0.7.0 (2026-11-29)
 - **Movies stop after closing time.** SDK 0.24.0 (box 0.35.0) brings the venue's business
   hours. Whatever is still on a TV a while after the venue closes is stopped, with its

@@ -4,16 +4,17 @@ import { basePath, ErrorBoundary, OnScreenKeyboard } from "@bargames/gamekit/cli
 import { StaffPage } from "./pages/StaffPage";
 import { AdminPage } from "./pages/AdminPage";
 import { GuestPage } from "./pages/GuestPage";
+import { TvPage } from "./pages/TvPage";
 import "./index.css";
 import "./app.css";
 
-// Three pages (bargames.json routes): player "/" the guest page (what's on, the vote), host
-// "/staff" the staff picker and remote, admin "/admin" the settings. No TV page: the TVs play
-// the stream in their own players.
+// Four pages (bargames.json routes): player "/" the guest page (what's on, the vote), table
+// "/tv" the screen a TV shows while it waits for a movie (the movie itself plays in the TV's
+// own player), host "/staff" the staff picker and remote, admin "/admin" the settings.
 const prefix = basePath();
 const here = prefix && location.pathname.startsWith(prefix) ? location.pathname.slice(prefix.length) : location.pathname;
 const path = here.replace(/\/+$/, "") || "/";
-const Page = path === "/admin" ? AdminPage : path === "/staff" ? StaffPage : GuestPage;
+const Page = path === "/admin" ? AdminPage : path === "/staff" ? StaffPage : path === "/tv" ? TvPage : GuestPage;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
@@ -30,6 +31,6 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     >
       <Page />
     </ErrorBoundary>
-    <OnScreenKeyboard />
+    {Page !== TvPage && <OnScreenKeyboard />}
   </React.StrictMode>,
 );

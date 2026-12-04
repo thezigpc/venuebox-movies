@@ -2,7 +2,7 @@
 // to the media server: posters and everything else come through this app.
 
 import { bgUrl } from "@bargames/sdk/client";
-import type { AdminState, Card, ItemDetail, Library, NowPlaying, Page, PublicState, Quality, ServerStatus, StaffState, TestResult, TonightEntry, TrackChoice, VoteCloses, VoteStaff } from "@movies/shared";
+import type { AdminState, Card, ItemDetail, Library, NowPlaying, Page, PublicState, Quality, ServerStatus, StaffState, TestResult, TonightEntry, TrackChoice, TvBoard, VoteCloses, VoteStaff } from "@movies/shared";
 
 const TOKEN_KEY = "movies.adminToken";
 
@@ -85,6 +85,7 @@ export const api = {
   resume: () => v(request<{ value: Card[] }>("GET", "/api/admin/resume")),
 
   // The guest page (no sign-in).
+  board: () => request<TvBoard>("GET", "/api/public/board"),
   publicState: (voter: string) => request<PublicState>("GET", `/api/public/state?voter=${encodeURIComponent(voter)}`),
   publicVote: (voter: string, itemId: string) => v(request<{ value: PublicState }>("POST", "/api/public/vote", { voter, itemId })),
 

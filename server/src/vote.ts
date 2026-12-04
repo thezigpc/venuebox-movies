@@ -46,7 +46,7 @@ export class Vote {
   private perAddress = new Map<string, Set<string>>();
   private recent = new Map<string, number[]>();
   /** The winner of the last round, waiting to go on (or for staff to start it). */
-  private winner: { itemId: string; title: string; displayId?: string; votes: number; manual?: boolean } | undefined;
+  private winner: { itemId: string; title: string; displayId?: string; votes: number; manual?: boolean; poster?: string } | undefined;
   private note: string | undefined;
   /** The last round's final count, for staff to review before they play the winner. */
   private results: { title: string; votes: number }[] | undefined;
@@ -117,7 +117,7 @@ export class Vote {
       return;
     }
     const playable = !best.o.manual && !!displayId;
-    this.winner = { itemId: best.o.itemId, title: best.o.title, votes: best.n, ...(playable ? { displayId } : {}), ...(best.o.manual ? { manual: true } : {}) };
+    this.winner = { itemId: best.o.itemId, title: best.o.title, votes: best.n, ...(playable ? { displayId } : {}), ...(best.o.manual ? { manual: true } : {}), ...(best.o.poster ? { poster: best.o.poster } : {}) };
     this.options = [];
     log.info("vote", "closed", { winner: best.o.title, votes: best.n });
     // A typed-in movie, or no TV chosen: the winner is announced, and staff put it on.
@@ -208,7 +208,7 @@ export class Vote {
       ...(this.displayId && (this.open || this.winner) ? { tvName: this.d.tvName(this.displayId) ?? "the TV" } : {}),
       ...(this.open ? { closes: this.closes } : {}),
       ...(this.closesAt != null ? { closesInSec: Math.max(0, Math.round((this.closesAt - this.now()) / 1000)) } : {}),
-      ...(this.winner ? { winner: { title: this.winner.title, votes: this.winner.votes, ...(this.winner.manual ? { manual: true } : {}) } } : {}),
+      ...(this.winner ? { winner: { title: this.winner.title, votes: this.winner.votes, ...(this.winner.manual ? { manual: true } : {}), ...(this.winner.poster ? { poster: this.winner.poster } : {}) } } : {}),
     };
   }
 

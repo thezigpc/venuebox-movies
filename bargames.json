@@ -2,15 +2,16 @@
   "id": "movies",
   "name": "Movies",
   "kind": "app",
-  "version": "0.7.0",
-  "image": "ghcr.io/thezigpc/movies:0.7.0",
+  "version": "0.8.0",
+  "image": "ghcr.io/thezigpc/movies:0.8.0",
   "port": 3017,
   "sdk": {
-    "version": "0.24.0",
+    "version": "0.31.0",
     "level": 3
   },
   "routes": {
     "player": "/",
+    "table": "/tv",
     "host": "/staff",
     "admin": "/admin"
   },

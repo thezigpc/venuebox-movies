@@ -221,7 +221,7 @@ export interface VotePublic {
   closes?: VoteCloses;
   closesInSec?: number;
   /** The last round's winner, waiting to go on. */
-  winner?: { title: string; votes: number; manual?: boolean };
+  winner?: { title: string; votes: number; manual?: boolean; poster?: string };
   /** The option this guest voted for. */
   yourVote?: string;
 }
@@ -248,6 +248,24 @@ export interface PublicState {
   vote: VotePublic | null;
   /** The box vouches for this visitor as staff: show them the way to the staff page. */
   staff?: boolean;
+}
+
+/**
+ * The TV screen (routes.table "/tv"): what a TV shows while it waits for a movie. Public, like
+ * the guest page: titles, progress and signed poster paths only, never a link.
+ */
+export interface TvBoard {
+  name: string;
+  /** The TV this screen is on, when the box says (its signed screen header). */
+  here?: { name: string };
+  /** What's on the TVs now. */
+  playing: PublicState["playing"];
+  tonight: TonightEntry[];
+  vote: Omit<VotePublic, "yourVote"> | null;
+  /** The vote's winner plays on this TV (or no TV is known for this screen). */
+  voteHere: boolean;
+  /** Picked and waiting for staff to press play: the vote's winner. */
+  upNext?: { title: string; poster?: string; votes: number; tvName?: string };
 }
 
 export interface StaffState {

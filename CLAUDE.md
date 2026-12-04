@@ -43,11 +43,13 @@ doubletake or screen capture for movies.
 - `server/src/app.ts`: the HTTP API; `posters.ts`: signed poster links through the app.
 - `server/src/vote.ts`: the guest vote (in memory): options from the library or typed, the
   winner through `player.play`; `Player.onFinished` tells it a movie ended by itself.
-- Client (routes: player `/` guests, host `/staff`, admin `/admin`):
+- Client (routes: player `/` guests, table `/tv` the TV screen, host `/staff`, admin `/admin`):
   - `pages/GuestPage.tsx`: public; what's on, tonight's list, the vote (`/api/public/*`);
   - `pages/StaffPage.tsx`: `useLayout` picks phone (mini bar + full remote), portrait (dock)
     or landscape (side panel); the vote sheet and tonight's list; styles in `app.css`;
-  - `pages/AdminPage.tsx`: settings.
+  - `pages/AdminPage.tsx`: settings;
+  - `pages/TvPage.tsx`: the TV screen (`routes.table` `/tv`), cast while a TV waits for a movie;
+    reads `/api/public/board`. Which TV it is on comes only from `bg.screen(req)`, never the URL.
 - To see a page: headless Edge works here (`msedge --headless=new --screenshot`, at least
   500 px wide); on the mock box, `/__bargames/staff?next=/staff` signs in.
 
@@ -84,7 +86,11 @@ doubletake or screen capture for movies.
 - Events: standard `video_started { tv, title }` / `video_stopped { tv }`.
 - SDK 0.18.2: `kind: "local"` (a screen on the box, mpv). `formats` wins whatever the kind
   (`profileFor`, `canSeek`).
-- Vendored SDK 0.24.0 (Movies 0.7.0).
+- Vendored SDK 0.31.0 (Movies 0.8.0).
+- Coming in box 0.50.0 / SDK 0.32.0 (agreed with GameBroker 2026-12-04): the box puts back what a
+  TV showed before a video (venue setting "When a video ends"); `adminLinks` `onCast` with
+  `{tv}` ("Pick a movie", `/staff#tv={tv}`); `sceneActions` with `x-vote-open { movies,
+  minutes, autoPlay }`, `tv: "one"`. Per-TV cast pages later.
 - Closing time (0.7.0, `server/src/closing.ts`): while `bg.venueOpen()` says open, its
   `closesAt` is remembered; the first check past it plus `settings.closeStop.minutes` calls
   `player.stopAll()` once. `known: false` limits nothing. The user asked for this.

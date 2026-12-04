@@ -3,9 +3,9 @@ import { after, afterEach, before, beforeEach, describe, test } from "node:test"
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { AdminState, Card, ItemDetail, Library, Page, PublicState, StaffState } from "@movies/shared";
+import type { AdminState, Card, ItemDetail, Library, Page, PublicState, StaffState, TvBoard } from "@movies/shared";
 import { Vote } from "../src/vote.js";
-import { connect, fakeJellyfin, PASSWORD, startApp, TOKEN, USER, type FakeJellyfin, type TestApp, MOVIES } from "./fakes.js";
+import { connect, fakeCore, fakeJellyfin, PASSWORD, startApp, TOKEN, USER, type FakeJellyfin, type TestApp, MOVIES } from "./fakes.js";
 
 // Every log line any test produces: none may carry the token.
 const lines: string[] = [];
@@ -1032,6 +1032,91 @@ describe("guest page and vote", () => {
     assert.match((await state()).vote.note ?? "", /Nobody voted/);
     await t.api("DELETE", "/api/admin/vote");
     assert.equal((await state()).vote.note, undefined);
+  });
+});
+
+describe("the TV screen", () => {
+  beforeEach(() => connect(t, jf));
+
+  const V1 = "voter-aaaaaaaaaaaaaaaa";
+  const board = async (on: TestApp = t, query = "", headers: Record<string, string> = {}) => (await (await fetch(`${on.url}/api/public/board${query}`, { headers })).json()) as TvBoard;
+  const castVote = (on: TestApp, itemId: string) => fetch(`${on.url}/api/public/vote`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ voter: V1, itemId }) });
+  const openVote = async (on: TestApp, displayId: string) => {
+    await on.api("POST", "/api/admin/vote/options", { itemId: "m1" });
+    await on.api("POST", "/api/admin/vote/options", { itemId: "m2" });
+    assert.equal((await on.api("POST", "/api/admin/vote/open", { displayId, closes: "manual" })).status, 200);
+  };
+  const noLinks = (b: TvBoard) => {
+    const text = JSON.stringify(b);
+    assert.ok(!text.includes("http") && !text.includes("api_key") && !text.includes("ApiKey") && !text.includes(TOKEN) && !text.includes(jf.url) && !text.includes("127.0.0.1"), "no link, key or server address");
+  };
+
+  test("no sign-in, no vote: the whole venue, with no link or key", async () => {
+    await t.api("POST", "/api/admin/play", { displayId: "atv", itemId: "m2" });
+    t.tvs.statuses.set("atv", { state: "playing", position: 2700, duration: 5400 });
+    await t.app.player.tick();
+    await t.api("POST", "/api/admin/tonight", { title: "The Late Show" });
+    const b = await board();
+    assert.equal(b.name, "Movies");
+    assert.deepEqual(b.playing.map((p) => [p.tv, p.title, p.progress]), [["Bar Apple TV", "Plain Movie", 0.5]]);
+    assert.deepEqual(b.tonight.map((e) => e.title), ["The Late Show"]);
+    assert.equal(b.vote, null);
+    assert.equal(b.voteHere, true);
+    assert.equal(b.upNext, undefined);
+    assert.equal(b.here, undefined);
+    noLinks(b);
+  });
+
+  test("an open vote shows the options and their votes", async () => {
+    await openVote(t, "atv");
+    assert.equal((await castVote(t, "m2")).status, 200);
+    const b = await board();
+    assert.equal(b.vote!.open, true);
+    assert.deepEqual(b.vote!.options.map((o) => [o.itemId, o.votes]), [["m1", 0], ["m2", 1]]);
+    assert.equal("yourVote" in b.vote!, false);
+    assert.equal(b.upNext, undefined);
+    noLinks(b);
+  });
+
+  test("a winner waiting is up next, with its poster and TV", async () => {
+    await openVote(t, "atv");
+    await castVote(t, "m2");
+    await t.api("POST", "/api/admin/vote/close");
+    const b = await board();
+    assert.equal(b.upNext!.title, "Plain Movie");
+    assert.equal(b.upNext!.votes, 1);
+    assert.equal(b.upNext!.tvName, "Bar Apple TV");
+    assert.match(b.upNext!.poster ?? "", /^\/api\/poster\/m2\?/);
+    noLinks(b);
+  });
+
+  test("which TV: never from the URL, and a screen header means nothing off a box", async () => {
+    assert.equal((await board(t, "?tv=atv")).here, undefined);
+    assert.equal((await board(t, "", { "x-bargames-via": "1", "x-bargames-screen": "atv" })).here, undefined);
+  });
+
+  test("on a box, the gateway's screen header names the TV; another TV's winner stays there", async () => {
+    const core = await fakeCore();
+    const own = await startApp({ core });
+    try {
+      await connect(own, jf);
+      const atv = { "x-bargames-via": "1", "x-bargames-screen": "atv" };
+      const roku = { "x-bargames-via": "1", "x-bargames-screen": "roku" };
+      assert.equal((await board(own, "", atv)).here!.name, "Bar Apple TV");
+      assert.equal((await board(own, "?tv=atv")).here, undefined, "the URL is never trusted");
+      assert.equal((await board(own, "", { "x-bargames-screen": "atv" })).here, undefined, "not through the gateway");
+      await openVote(own, "roku");
+      await castVote(own, "m2");
+      assert.equal((await board(own, "", atv)).voteHere, false);
+      assert.equal((await board(own, "", roku)).voteHere, true);
+      await own.api("POST", "/api/admin/vote/close");
+      assert.equal((await board(own, "", atv)).upNext, undefined);
+      assert.equal((await board(own, "", roku)).upNext!.title, "Plain Movie");
+      assert.equal((await board(own)).upNext!.tvName, "Patio Roku", "an unknown screen shows the whole venue");
+    } finally {
+      await own.close();
+      await core.close();
+    }
   });
 });
 

@@ -1,7 +1,7 @@
-# Bar Games integration report: Movies 0.7.0
+# Bar Games integration report: Movies 0.8.0
 
 - **Level:** 3, an app and a media provider.
-- **SDK:** 0.24.0.
+- **SDK:** 0.31.0.
   - Box 0.27.0: `bg.playVideo` / `videoControl` / `videoStatus`, `bg.tvs()[].video`, and
     the standard `video_started` / `video_stopped` events.
   - Box 0.28.0: Venuebox apps, `video: { kind: "venuebox", model, formats }`.
@@ -11,9 +11,19 @@
 - **GameKit:** 0.10.6.
 - **Manifest:**
   - `id: movies`, port 3017, `routing.basePath: true`, `network.internet: true`;
-  - routes `player` `/` (guests: what's on, the vote; no sign-in), `host` `/staff` (staff)
-    and `admin` `/admin`;
+  - routes `player` `/` (guests: what's on, the vote; no sign-in), `table` `/tv` (the TV
+    screen), `host` `/staff` (staff) and `admin` `/admin`;
   - `media: { launch: [] }` and `video: { play: true }`.
+
+## TV screen (routes.table "/tv", 0.8.0)
+
+- What a TV shows while it waits for a movie: the live vote with a QR code to the guest page,
+  the winner waiting, tonight's list and what's on. The movie replaces it in the TV's own
+  player.
+- It reads `/api/public/board` (no sign-in): titles, progress, vote counts and signed poster
+  paths only.
+- Which TV it's on comes only from `bg.screen(req)`, never the URL. Without it (a cast page,
+  today) it shows the whole venue.
 
 ## Checks (mock box, SDK 0.18.0 and 0.18.1, `--base /movies`, the real Jellyfin, the mock box's video TVs)
 
