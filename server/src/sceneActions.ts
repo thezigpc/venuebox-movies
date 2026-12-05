@@ -82,7 +82,10 @@ export function registerSceneActions(o: SceneActionDeps) {
         throw err;
       }
     }
-    const undoSets = () => setIds.forEach((id) => vote.remove(id));
+    // Takes our sets off again, unless someone has opened a vote meanwhile: they're in it now.
+    const undoSets = () => {
+      if (!vote.staffView().open) setIds.forEach((id) => vote.remove(id));
+    };
 
     const short = vote.staffView().options.length < movies;
     if (short && !o.ready()) {
@@ -93,7 +96,10 @@ export function registerSceneActions(o: SceneActionDeps) {
     }
     const lookUp = short && o.ready();
     // Asking for the whole number covers any that turn out to be lined up already.
-    const [found, refreshed] = await Promise.all([soon(lookUp ? o.source().randomMovies(movies) : Promise.resolve([]), answerWithin), soon(o.tvs(), answerWithin)]);
+    const [found, refreshed] = await Promise.all([soon(lookUp ? o.source().randomMovies(movies) : Promise.resolve([]), answerWithin), soon(o.tvs(), answerWithin)]).catch((err: unknown) => {
+      undoSets();
+      throw err;
+    });
     if (!found.done) {
       undoSets();
       return refuse("The media server didn't answer in time.");
@@ -103,7 +109,7 @@ export function registerSceneActions(o: SceneActionDeps) {
     // Staff (or another scene) may have acted while we waited. No waiting from here on.
     const now = busy();
     if (now) {
-      if (!vote.staffView().open) undoSets();
+      undoSets();
       return refuse(now);
     }
     const lined = new Set(vote.staffView().options.map((x) => x.itemId));

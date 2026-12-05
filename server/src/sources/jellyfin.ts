@@ -367,6 +367,7 @@ export class JellyfinSource implements MediaSource {
       kind,
       title: it.Name ?? "Untitled",
       ...(it.ProductionYear && kind !== "series" ? { year: it.ProductionYear } : {}),
+      ...(it.RunTimeTicks && (kind === "movie" || kind === "episode") ? { runtimeSec: Math.round(fromTicks(it.RunTimeTicks)) } : {}),
       ...(subtitle ? { subtitle } : {}),
       ...(poster ? { poster } : {}),
       ...(it.UserData?.Played ? { played: true } : {}),

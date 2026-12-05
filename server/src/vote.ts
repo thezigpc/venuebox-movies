@@ -77,14 +77,15 @@ export class Vote {
     if (this.open) throw new VoteError("The vote is open: close it before changing the movies.");
     const t = title.trim().slice(0, 120);
     if (!t) throw new VoteError("Type the movie's name.", 400);
-    if (this.options.some((o) => o.title.toLowerCase() === t.toLowerCase())) return;
+    if (this.options.some((o) => !o.items && o.title.toLowerCase() === t.toLowerCase())) return;
     if (this.options.length >= MAX_OPTIONS) throw new VoteError(`A vote takes up to ${MAX_OPTIONS} movies.`, 400);
     this.options.push({ itemId: `manual-${randomUUID()}`, title: t, manual: true });
   }
 
   /**
    * A set: movies that play one after another if it wins. Items from the media server and
-   * typed-in ones can mix; only the media server's play. Returns the option's id.
+   * typed-in ones can mix; only the media server's play. A set of the same name (any case)
+   * is replaced, keeping its id. Returns the option's id.
    */
   addSet(name: string, items: SetItem[]): string {
     if (this.open) throw new VoteError("The vote is open: close it before changing the movies.");
@@ -92,15 +93,16 @@ export class Vote {
     if (!n) throw new VoteError("Give the set a name.", 400);
     if (items.length < 1) throw new VoteError("Add a movie to the set first.", 400);
     if (items.length > MAX_SET_ITEMS) throw new VoteError(`A set takes up to ${MAX_SET_ITEMS} movies.`, 400);
-    if (this.options.length >= MAX_OPTIONS) throw new VoteError(`A vote takes up to ${MAX_OPTIONS} options.`, 400);
-    const same = this.options.find((o) => o.items && o.title.toLowerCase() === n.toLowerCase());
-    if (same) return same.itemId;
+    const at = this.options.findIndex((o) => o.items && o.title.toLowerCase() === n.toLowerCase());
+    if (at < 0 && this.options.length >= MAX_OPTIONS) throw new VoteError(`A vote takes up to ${MAX_OPTIONS} options.`, 400);
     const clean = items.map((i) => ({ itemId: i.itemId, title: i.title.slice(0, 120), ...(i.manual ? { manual: true } : {}), ...(i.year ? { year: i.year } : {}), ...(i.runtimeSec ? { runtimeSec: i.runtimeSec } : {}), ...(i.poster ? { poster: i.poster } : {}) }));
     const playable = clean.filter((i) => !i.manual).length;
     const runtime = clean.reduce((t, i) => t + (i.runtimeSec ?? 0), 0);
     const poster = clean.find((i) => i.poster)?.poster;
-    const id = `set-${randomUUID()}`;
-    this.options.push({ itemId: id, title: n, items: clean, playableCount: playable, ...(playable === 0 ? { manual: true } : {}), ...(runtime ? { runtimeSec: runtime } : {}), ...(poster ? { poster } : {}) });
+    const id = at < 0 ? `set-${randomUUID()}` : this.options[at]!.itemId;
+    const option: VoteOption = { itemId: id, title: n, items: clean, playableCount: playable, ...(playable === 0 ? { manual: true } : {}), ...(runtime ? { runtimeSec: runtime } : {}), ...(poster ? { poster } : {}) };
+    if (at < 0) this.options.push(option);
+    else this.options[at] = option;
     return id;
   }
 

@@ -58,7 +58,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 export function cleanSets(v: unknown): SavedSet[] {
   if (!Array.isArray(v)) return [];
   return v
-    .filter((x): x is SavedSet => isObj(x) && typeof x.id === "string" && typeof x.name === "string" && Array.isArray(x.items))
+    .filter((x): x is SavedSet => isObj(x) && typeof x.id === "string" && typeof x.name === "string" && !!x.name.trim() && Array.isArray(x.items))
     .map((x) => ({ id: x.id, name: x.name, items: x.items.filter((i) => isObj(i) && typeof i.itemId === "string" && typeof i.title === "string") }))
     .filter((x) => x.items.length > 0);
 }

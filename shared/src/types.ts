@@ -12,6 +12,8 @@ export interface Card {
   kind: ItemKind;
   title: string;
   year?: number;
+  /** A movie's or an episode's length, when the server says. */
+  runtimeSec?: number;
   subtitle?: string;
   poster?: string;
   /** Watched to the end before. */
@@ -87,7 +89,6 @@ export interface TrackChoice {
 
 export interface ItemDetail extends Card {
   overview?: string;
-  runtimeSec?: number;
   /** Where the server's resume point is (part-watched), seconds. */
   resumeSec?: number;
   file?: FileDetails;
