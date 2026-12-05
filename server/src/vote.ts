@@ -114,7 +114,7 @@ export class Vote {
   /** displayId: the TV the winner plays on. Without one, the winner is only announced. */
   start(o: { displayId?: string; closes: VoteCloses; minutes?: number; autoPlay: boolean }): void {
     if (this.open) throw new VoteError("The vote is already open.");
-    if (this.options.length < 2) throw new VoteError("Add at least two movies first.", 400);
+    if (this.options.length < 2) throw new VoteError("Add at least two options first.", 400);
     if (o.displayId && !this.d.tvName(o.displayId)) throw new VoteError("The box doesn't list that TV.", 400);
     if (o.closes === "movie-end" && !o.displayId) throw new VoteError("Pick the TV whose movie ends the vote.", 400);
     const minutes = Math.min(240, Math.max(1, Math.round(o.minutes ?? 10)));

@@ -120,7 +120,7 @@ export function registerSceneActions(o: SceneActionDeps) {
       for (const c of found.value) {
         if (lined.size >= movies) break;
         if (lined.has(c.id)) continue;
-        vote.add({ id: c.id, kind: c.kind, title: c.title, ...(c.year ? { year: c.year } : {}), ...(c.poster ? { poster: c.poster } : {}) });
+        vote.add({ id: c.id, kind: c.kind, title: c.title, ...(c.year ? { year: c.year } : {}), ...(c.runtimeSec ? { runtimeSec: c.runtimeSec } : {}), ...(c.poster ? { poster: c.poster } : {}) });
         lined.add(c.id);
         added.push(c.id);
       }

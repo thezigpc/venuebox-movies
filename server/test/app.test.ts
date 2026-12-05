@@ -908,7 +908,7 @@ describe("guest page and vote", () => {
   test("a vote: staff choose, guests vote once each, the winner plays when the TV is free", async () => {
     const early = await t.api<{ error: string }>("POST", "/api/admin/vote/open", { displayId: "atv", closes: "manual" });
     assert.equal(early.status, 400, "needs two movies");
-    assert.match(early.body.error, /at least two movies/, "staff are told why");
+    assert.match(early.body.error, /at least two options/, "staff are told why");
     await add("m1");
     await add("m2");
     assert.equal((await add("s1")).status, 400, "a series can't go in");
