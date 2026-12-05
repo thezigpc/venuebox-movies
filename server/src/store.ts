@@ -8,7 +8,7 @@
 import { chmod } from "node:fs/promises";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createJsonStore, type JsonStore } from "@bargames/gamekit/server";
-import { isProfileId, type TonightEntry, type TvProfileId } from "@movies/shared";
+import { isProfileId, type SavedSet, type TonightEntry, type TvProfileId } from "@movies/shared";
 import { cleanCloseStop, DEFAULT_CLOSE_STOP, type CloseStop } from "./closing.js";
 
 export interface TvSettings {
@@ -35,6 +35,8 @@ export interface Settings {
   tonight: TonightEntry[];
   /** Stop what's on the TVs this long after closing time (the venue's business hours). */
   closeStop: CloseStop;
+  /** Sets of movies staff saved for another night's vote. */
+  sets: SavedSet[];
 }
 
 export interface Secrets {
@@ -52,9 +54,18 @@ export interface Secrets {
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
+/** Saved sets as read from disk: anything malformed is dropped. */
+export function cleanSets(v: unknown): SavedSet[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((x): x is SavedSet => isObj(x) && typeof x.id === "string" && typeof x.name === "string" && Array.isArray(x.items))
+    .map((x) => ({ id: x.id, name: x.name, items: x.items.filter((i) => isObj(i) && typeof i.itemId === "string" && typeof i.title === "string") }))
+    .filter((x) => x.items.length > 0);
+}
+
 export class Store {
   readonly json: JsonStore;
-  settings: Settings = { name: "", source: "jellyfin", serverUrl: null, pin: null, serverName: "", serverVersion: "", tvs: {}, tonight: [], closeStop: { ...DEFAULT_CLOSE_STOP } };
+  settings: Settings = { name: "", source: "jellyfin", serverUrl: null, pin: null, serverName: "", serverVersion: "", tvs: {}, tonight: [], closeStop: { ...DEFAULT_CLOSE_STOP }, sets: [] };
   secrets: Secrets = { deviceId: "", posterKey: "", jellyfin: null };
 
   constructor(readonly dir: string) {
@@ -64,7 +75,7 @@ export class Store {
   async init(): Promise<void> {
     const s = await this.json.read<Settings>("settings.json", isObj as unknown as (v: unknown) => v is Settings);
     if (s) {
-      this.settings = { ...this.settings, ...s, tvs: isObj(s.tvs) ? (s.tvs as Settings["tvs"]) : {}, tonight: Array.isArray(s.tonight) ? s.tonight.filter((e) => isObj(e) && typeof e.id === "string" && typeof e.title === "string") : [], closeStop: cleanCloseStop(s.closeStop) };
+      this.settings = { ...this.settings, ...s, tvs: isObj(s.tvs) ? (s.tvs as Settings["tvs"]) : {}, tonight: Array.isArray(s.tonight) ? s.tonight.filter((e) => isObj(e) && typeof e.id === "string" && typeof e.title === "string") : [], closeStop: cleanCloseStop(s.closeStop), sets: cleanSets(s.sets) };
       for (const t of Object.values(this.settings.tvs)) if (t.profile && !isProfileId(t.profile)) delete t.profile;
     }
     const sec = await this.json.read<Secrets>("secrets.json", isObj as unknown as (v: unknown) => v is Secrets);

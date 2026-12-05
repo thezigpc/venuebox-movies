@@ -200,14 +200,42 @@ export interface TonightEntry {
   onNow: boolean;
 }
 
-export interface VoteOption {
+/** One movie in a set: from the media server (itemId) or typed in by staff (manual). */
+export interface SetItem {
   itemId: string;
   title: string;
-  /** Typed in by staff, not from the media server: it can't start on a TV by itself. */
   manual?: boolean;
   year?: number;
   runtimeSec?: number;
   poster?: string;
+}
+
+/** A set staff saved for another night: a name and its movies, in the order they play. */
+export interface SavedSet {
+  id: string;
+  name: string;
+  items: SetItem[];
+}
+
+/** We suggest at most this many movies in a set (no hard limit). */
+export const SET_SUGGESTED_MAX = 6;
+
+export interface VoteOption {
+  /** The option's id (a movie's id, or "set-…" for a set). */
+  itemId: string;
+  /** The movie's title, or the set's name. */
+  title: string;
+  /** Typed in by staff, not from the media server: it can't start on a TV by itself. */
+  manual?: boolean;
+  year?: number;
+  /** A set: all its movies together. */
+  runtimeSec?: number;
+  /** A set: its first movie's poster. */
+  poster?: string;
+  /** A set of movies that play one after another, in this order. Absent: a single movie. */
+  items?: SetItem[];
+  /** A set: how many of its movies are on the media server (they are the ones that play). */
+  playableCount?: number;
 }
 
 /** The vote as guests see it. */
@@ -220,8 +248,8 @@ export interface VotePublic {
   tvName?: string;
   closes?: VoteCloses;
   closesInSec?: number;
-  /** The last round's winner, waiting to go on. */
-  winner?: { title: string; votes: number; manual?: boolean; poster?: string };
+  /** The last round's winner, waiting to go on. `items`: a set's titles, in order. */
+  winner?: { title: string; votes: number; manual?: boolean; poster?: string; items?: string[] };
   /** The option this guest voted for. */
   yourVote?: string;
 }
@@ -265,7 +293,7 @@ export interface TvBoard {
   /** The vote's winner plays on this TV (or no TV is known for this screen). */
   voteHere: boolean;
   /** Picked and waiting for staff to press play: the vote's winner. */
-  upNext?: { title: string; poster?: string; votes: number; tvName?: string };
+  upNext?: { title: string; poster?: string; votes: number; tvName?: string; items?: string[] };
 }
 
 export interface StaffState {
@@ -276,6 +304,8 @@ export interface StaffState {
   video: { problem: VideoProblem; fake: boolean };
   vote: VoteStaff;
   tonight: TonightEntry[];
+  /** Sets staff saved for another night. */
+  sets: SavedSet[];
 }
 
 export interface AdminState extends StaffState {

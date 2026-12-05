@@ -35,7 +35,8 @@
       "label": "Open a movie vote",
       "tv": "one",
       "args": [
-        { "id": "movies", "label": "How many movies to vote on", "type": "number", "min": 2, "max": 6, "default": 4 },
+        { "id": "movies", "label": "How many options to vote on", "type": "number", "min": 2, "max": 6, "default": 4 },
+        { "id": "sets", "label": "How many of them are saved sets (picked at random)", "type": "number", "min": 0, "max": 6, "default": 0 },
         { "id": "minutes", "label": "Minutes until the vote closes (0: staff close it)", "type": "number", "min": 0, "max": 120, "default": 10 },
         { "id": "autoPlay", "label": "Start the winner by itself when the TV is free", "type": "boolean", "default": false }
       ]

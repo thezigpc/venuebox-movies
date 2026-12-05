@@ -227,7 +227,7 @@ describe("the manifest", () => {
     for (const c of ["media_list", "media_play", "media_stop"]) assert.ok(m.commands?.includes(c));
     const step = m.sceneActions![0]!;
     assert.deepEqual([step.command, step.tv], ["x-vote-open", "one"]);
-    assert.deepEqual(cleanSceneArgs(step, {}), { movies: 4, minutes: 10, autoPlay: false });
+    assert.deepEqual(cleanSceneArgs(step, {}), { movies: 4, sets: 0, minutes: 10, autoPlay: false });
     assert.deepEqual(m.adminLinks, [{ path: "/staff#tv={tv}", name: "Pick a movie", onCast: true }]);
   });
 

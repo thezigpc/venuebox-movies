@@ -1,10 +1,11 @@
 // Steps staff put in a box scene (SDK 0.32.0, manifest sceneActions):
-//   - x-vote-open { displayId, movies, minutes, autoPlay }: opens a guest vote for that TV,
-//     with the movies staff already lined up, topped up with random ones from the library.
+//   - x-vote-open { displayId, movies, sets, minutes, autoPlay }: opens a guest vote for that
+//     TV with what staff already lined up, then `sets` saved sets picked at random, then
+//     random movies from the library until there are `movies` options.
 // Staff read the answer in the scene's run list. The box gives a command 5 s.
 
 import type { BarGames } from "@bargames/sdk/server";
-import { redact } from "@movies/shared";
+import { redact, type SavedSet } from "@movies/shared";
 import { log } from "./log.js";
 import type { MediaSource } from "./sources/types.js";
 import { VoteError, type Vote } from "./vote.js";
@@ -19,7 +20,11 @@ export interface SceneActionDeps {
   ready: () => boolean;
   /** Refreshes the box's TV list the vote checks the TV against. */
   tvs: () => Promise<unknown>;
+  /** Sets staff saved (the scene can put some up). */
+  savedSets?: () => SavedSet[];
   answerWithinMs?: number;
+  /** For tests: picks the saved sets (default: random). */
+  shuffle?: <T>(a: T[]) => T[];
 }
 
 const number = (v: unknown, fallback: number, min: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback);
@@ -41,6 +46,7 @@ const reason = (err: unknown) => redact(err instanceof Error ? err.message : Str
 export function registerSceneActions(o: SceneActionDeps) {
   const { bg, vote } = o;
   const answerWithin = o.answerWithinMs ?? VOTE_ANSWER_WITHIN_MS;
+  const shuffle = o.shuffle ?? (<T>(a: T[]) => a.map((x) => [Math.random(), x] as const).sort((p, q) => p[0] - q[0]).map((p) => p[1]));
 
   /** Why a new vote can't open over what's there now. */
   function busy(): string | undefined {
@@ -54,23 +60,54 @@ export function registerSceneActions(o: SceneActionDeps) {
     const displayId = typeof args.displayId === "string" ? args.displayId : "";
     const movies = number(args.movies, 4, 2, 6);
     const minutes = number(args.minutes, 10, 0, 120);
+    const sets = Math.min(movies, number(args.sets, 0, 0, 6));
     const autoPlay = args.autoPlay === true;
     if (!displayId) return refuse("Pick the TV the winner plays on.");
-    if (!o.ready()) return refuse("Movies isn't connected to a media server.");
     const before = busy();
     if (before) return refuse(before);
 
+    // Saved sets first: they need no media server (typed titles), so a scene works without one.
+    const setIds: string[] = [];
+    if (sets > 0) {
+      const have = new Set(vote.staffView().options.filter((x) => x.items).map((x) => x.title.toLowerCase()));
+      const pool = shuffle((o.savedSets?.() ?? []).filter((s) => !have.has(s.name.toLowerCase())));
+      try {
+        for (const s of pool) {
+          if (setIds.length >= sets || vote.staffView().options.length >= movies) break;
+          setIds.push(vote.addSet(s.name, s.items));
+        }
+      } catch (err) {
+        setIds.forEach((id) => vote.remove(id));
+        if (err instanceof VoteError) return refuse(err.message);
+        throw err;
+      }
+    }
+    const undoSets = () => setIds.forEach((id) => vote.remove(id));
+
     const short = vote.staffView().options.length < movies;
+    if (short && !o.ready()) {
+      if (vote.staffView().options.length < 2) {
+        undoSets();
+        return refuse(sets > 0 ? "There aren't enough saved sets, and Movies isn't connected to a media server." : "Movies isn't connected to a media server.");
+      }
+    }
+    const lookUp = short && o.ready();
     // Asking for the whole number covers any that turn out to be lined up already.
-    const [found, refreshed] = await Promise.all([soon(short ? o.source().randomMovies(movies) : Promise.resolve([]), answerWithin), soon(o.tvs(), answerWithin)]);
-    if (!found.done) return refuse("The media server didn't answer in time.");
+    const [found, refreshed] = await Promise.all([soon(lookUp ? o.source().randomMovies(movies) : Promise.resolve([]), answerWithin), soon(o.tvs(), answerWithin)]);
+    if (!found.done) {
+      undoSets();
+      return refuse("The media server didn't answer in time.");
+    }
     if (!refreshed.done) log.warn("vote", "the box's TV list is slow: using the last one");
 
     // Staff (or another scene) may have acted while we waited. No waiting from here on.
     const now = busy();
-    if (now) return refuse(now);
+    if (now) {
+      if (!vote.staffView().open) undoSets();
+      return refuse(now);
+    }
     const lined = new Set(vote.staffView().options.map((x) => x.itemId));
-    const added: string[] = [];
+    const added: string[] = [...setIds];
     // A vote that doesn't open leaves the list as it was: only what we added comes off again.
     const undo = () => added.forEach((id) => vote.remove(id));
     try {
@@ -83,7 +120,7 @@ export function registerSceneActions(o: SceneActionDeps) {
       }
       if (lined.size < 2) {
         undo();
-        return refuse("There's no movie to vote on in the library.");
+        return refuse(o.ready() ? "There's no movie to vote on in the library." : "Movies isn't connected to a media server.");
       }
       vote.start({ displayId, closes: minutes === 0 ? "manual" : "time", minutes, autoPlay });
     } catch (err) {
@@ -92,9 +129,11 @@ export function registerSceneActions(o: SceneActionDeps) {
       throw err;
     }
     const tv = vote.staffView().tvName ?? "the TV";
-    log.info("vote", "opened from a scene", { tv, movies: lined.size, minutes, autoPlay });
+    const setCount = vote.staffView().options.filter((x) => x.items).length;
+    log.info("vote", "opened from a scene", { tv, options: lined.size, sets: setCount, minutes, autoPlay });
     const closing = minutes === 0 ? "open until staff close it" : `closes in ${minutes} min`;
-    return { ok: true, message: `Vote open on ${tv}: ${lined.size} movies, ${closing}.${autoPlay ? " The winner starts by itself." : ""}` };
+    const what = setCount === 0 ? `${lined.size} movies` : setCount === lined.size ? `${lined.size} sets` : `${lined.size} options (${setCount} ${setCount === 1 ? "set" : "sets"})`;
+    return { ok: true, message: `Vote open on ${tv}: ${what}, ${closing}.${autoPlay ? " The winner starts by itself." : ""}` };
   }
 
   bg.onCommand("x-vote-open", async ({ args }) => {

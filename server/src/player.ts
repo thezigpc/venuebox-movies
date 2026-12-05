@@ -312,13 +312,26 @@ export class Player {
 
   /** Plays a movie, episode, series, season, collection or library on a TV. */
   async play(displayId: string, itemId: string, opts: PlayOptions = {}): Promise<{ title: string; method: "direct" | "transcode"; reasons: string[] }> {
+    return this.begin(displayId, itemId, () => this.o.source().queue(itemId), opts);
+  }
+
+  /**
+   * Plays movies staff chose, one after another in this order (a vote's winning set). label:
+   * the set's name, shown as "2 more from <label>".
+   */
+  async playList(displayId: string, ids: string[], label: string, opts: PlayOptions = {}): Promise<{ title: string; method: "direct" | "transcode"; reasons: string[] }> {
+    if (ids.length === 1) return this.play(displayId, ids[0]!, opts);
+    if (!ids.length) throw new PlayError("There's nothing to play in that.");
+    return this.begin(displayId, ids[0]!, async () => ({ ids: [...ids], label }), opts);
+  }
+
+  private async begin(displayId: string, itemId: string, queue: () => Promise<{ ids: string[]; label: string }>, opts: PlayOptions): Promise<{ title: string; method: "direct" | "transcode"; reasons: string[] }> {
     const problem = this.o.video.problem();
     if (problem) throw new PlayError(problemWords(problem));
     const tv = (await this.tvs()).find((t) => t.id === displayId) ?? (await this.tvs(true)).find((t) => t.id === displayId);
     if (!tv) throw new PlayError("The box doesn't know that TV, or it can't play videos.", 404);
     if (!tv.online) throw new PlayError(`${tv.name} is offline.`);
-    const source = this.o.source();
-    const q = await source.queue(itemId);
+    const q = await queue();
     if (!q.ids.length) throw new PlayError("There's nothing to play in that.");
     // A new pick replaces whatever was on that TV.
     await this.end(displayId, { emit: false, stopTv: false });

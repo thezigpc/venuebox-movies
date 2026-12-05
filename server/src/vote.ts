@@ -4,7 +4,7 @@
 // building only a script is slowed down (new voters per minute); from outside the venue, a
 // few voters per address.
 
-import type { ItemDetail, VoteCloses, VoteOption, VotePublic, VoteStaff } from "@movies/shared";
+import type { ItemDetail, SetItem, VoteCloses, VoteOption, VotePublic, VoteStaff } from "@movies/shared";
 import { randomUUID } from "node:crypto";
 import { log } from "./log.js";
 
@@ -23,7 +23,8 @@ export interface VoteDeps {
   tvName(displayId: string): string | undefined;
   /** Something is on that TV right now. */
   isPlaying(displayId: string): boolean;
-  play(displayId: string, itemId: string): Promise<unknown>;
+  /** Plays these media-server ids one after another (one id: a movie). label: a set's name. */
+  play(displayId: string, itemIds: string[], label: string): Promise<unknown>;
 }
 
 export const MAX_OPTIONS = 8;
@@ -33,6 +34,11 @@ const MAX_PER_ADDRESS = 6;
 /** In the venue (one shared address): new voters per minute, to stop a script, not people. */
 const MAX_NEW_PER_MINUTE = 30;
 const VOTER_ID = /^[A-Za-z0-9_-]{16,64}$/;
+/** A set has no hard limit (we suggest 6); this only stops a runaway list. */
+export const MAX_SET_ITEMS = 50;
+
+/** A set's media-server movies, in order: the ones that can play. */
+export const playableIds = (o: VoteOption): string[] => (o.items ? o.items.filter((i) => !i.manual).map((i) => i.itemId) : o.manual ? [] : [o.itemId]);
 
 export class Vote {
   private options: VoteOption[] = [];
@@ -46,7 +52,7 @@ export class Vote {
   private perAddress = new Map<string, Set<string>>();
   private recent = new Map<string, number[]>();
   /** The winner of the last round, waiting to go on (or for staff to start it). */
-  private winner: { itemId: string; title: string; displayId?: string; votes: number; manual?: boolean; poster?: string } | undefined;
+  private winner: { itemId: string; title: string; displayId?: string; votes: number; manual?: boolean; poster?: string; ids: string[]; items?: string[]; skipped?: string[] } | undefined;
   private note: string | undefined;
   /** The last round's final count, for staff to review before they play the winner. */
   private results: { title: string; votes: number }[] | undefined;
@@ -74,6 +80,28 @@ export class Vote {
     if (this.options.some((o) => o.title.toLowerCase() === t.toLowerCase())) return;
     if (this.options.length >= MAX_OPTIONS) throw new VoteError(`A vote takes up to ${MAX_OPTIONS} movies.`, 400);
     this.options.push({ itemId: `manual-${randomUUID()}`, title: t, manual: true });
+  }
+
+  /**
+   * A set: movies that play one after another if it wins. Items from the media server and
+   * typed-in ones can mix; only the media server's play. Returns the option's id.
+   */
+  addSet(name: string, items: SetItem[]): string {
+    if (this.open) throw new VoteError("The vote is open: close it before changing the movies.");
+    const n = name.trim().slice(0, 120);
+    if (!n) throw new VoteError("Give the set a name.", 400);
+    if (items.length < 1) throw new VoteError("Add a movie to the set first.", 400);
+    if (items.length > MAX_SET_ITEMS) throw new VoteError(`A set takes up to ${MAX_SET_ITEMS} movies.`, 400);
+    if (this.options.length >= MAX_OPTIONS) throw new VoteError(`A vote takes up to ${MAX_OPTIONS} options.`, 400);
+    const same = this.options.find((o) => o.items && o.title.toLowerCase() === n.toLowerCase());
+    if (same) return same.itemId;
+    const clean = items.map((i) => ({ itemId: i.itemId, title: i.title.slice(0, 120), ...(i.manual ? { manual: true } : {}), ...(i.year ? { year: i.year } : {}), ...(i.runtimeSec ? { runtimeSec: i.runtimeSec } : {}), ...(i.poster ? { poster: i.poster } : {}) }));
+    const playable = clean.filter((i) => !i.manual).length;
+    const runtime = clean.reduce((t, i) => t + (i.runtimeSec ?? 0), 0);
+    const poster = clean.find((i) => i.poster)?.poster;
+    const id = `set-${randomUUID()}`;
+    this.options.push({ itemId: id, title: n, items: clean, playableCount: playable, ...(playable === 0 ? { manual: true } : {}), ...(runtime ? { runtimeSec: runtime } : {}), ...(poster ? { poster } : {}) });
+    return id;
   }
 
   remove(itemId: string): void {
@@ -116,12 +144,15 @@ export class Vote {
       log.info("vote", "closed with no votes");
       return;
     }
-    const playable = !best.o.manual && !!displayId;
-    this.winner = { itemId: best.o.itemId, title: best.o.title, votes: best.n, ...(playable ? { displayId } : {}), ...(best.o.manual ? { manual: true } : {}), ...(best.o.poster ? { poster: best.o.poster } : {}) };
+    const ids = playableIds(best.o);
+    const playable = ids.length > 0 && !!displayId;
+    const skipped = best.o.items?.filter((i) => i.manual).map((i) => i.title);
+    this.winner = { itemId: best.o.itemId, title: best.o.title, votes: best.n, ids, ...(playable ? { displayId } : {}), ...(best.o.manual ? { manual: true } : {}), ...(best.o.poster ? { poster: best.o.poster } : {}), ...(best.o.items ? { items: best.o.items.map((i) => i.title) } : {}), ...(skipped?.length ? { skipped } : {}) };
     this.options = [];
     log.info("vote", "closed", { winner: best.o.title, votes: best.n });
     // A typed-in movie, or no TV chosen: the winner is announced, and staff put it on.
-    if (!playable) return void (this.note = `"${best.o.title}" won. It isn't on the media server, so put it on yourself.`);
+    if (!playable) return void (this.note = ids.length ? `"${best.o.title}" won. No TV was picked, so put it on yourself.` : `"${best.o.title}" won. It isn't on the media server, so put it on yourself.`);
+    if (skipped?.length) this.note = `"${best.o.title}" won. Not on the media server, so it won't play: ${skipped.join(", ")}.`;
     if (this.autoPlay && (finished || !this.d.isPlaying(displayId!))) await this.playWinner().catch(() => undefined);
   }
 
@@ -131,7 +162,7 @@ export class Vote {
     if (!w) throw new VoteError("There's no winner waiting.");
     if (!w.displayId) throw new VoteError("That winner can't start by itself: it isn't on the media server.");
     try {
-      await this.d.play(w.displayId, w.itemId);
+      await this.d.play(w.displayId, w.ids, w.title);
       this.winner = undefined;
       this.note = undefined;
       this.results = undefined;
@@ -208,7 +239,7 @@ export class Vote {
       ...(this.displayId && (this.open || this.winner) ? { tvName: this.d.tvName(this.displayId) ?? "the TV" } : {}),
       ...(this.open ? { closes: this.closes } : {}),
       ...(this.closesAt != null ? { closesInSec: Math.max(0, Math.round((this.closesAt - this.now()) / 1000)) } : {}),
-      ...(this.winner ? { winner: { title: this.winner.title, votes: this.winner.votes, ...(this.winner.manual ? { manual: true } : {}), ...(this.winner.poster ? { poster: this.winner.poster } : {}) } } : {}),
+      ...(this.winner ? { winner: { title: this.winner.title, votes: this.winner.votes, ...(this.winner.manual ? { manual: true } : {}), ...(this.winner.poster ? { poster: this.winner.poster } : {}), ...(this.winner.items ? { items: this.winner.items } : {}) } } : {}),
     };
   }
 

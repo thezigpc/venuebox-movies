@@ -8,7 +8,7 @@ import path from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { BarGames } from "@bargames/sdk/server";
 import { adminRouter, createAdminAuth, createJsonStore, serveSpa, type AdminAuth } from "@bargames/gamekit/server";
-import { canDirectPlay, DEFAULT_NAME, isProfileId, normaliseServerUrl, type AdminState, type CertOffer, type ServerStatus, type PublicState, type StaffState, type TestResult, type TrackChoice, type TvBoard } from "@movies/shared";
+import { canDirectPlay, DEFAULT_NAME, isProfileId, normaliseServerUrl, type AdminState, type CertOffer, type ServerStatus, type PublicState, type SetItem, type StaffState, type TestResult, type TrackChoice, type TvBoard } from "@movies/shared";
 import { venueName } from "./bargames.js";
 import { VERSION } from "./config.js";
 import type { VenueOpenState } from "@bargames/sdk";
@@ -24,7 +24,7 @@ import { checkPosterSig, PosterCache, posterPath, POSTER_WIDTHS } from "./poster
 import { JellyfinSource } from "./sources/jellyfin.js";
 import { SourceError, type MediaSource } from "./sources/types.js";
 import { Store } from "./store.js";
-import { Vote, VoteError } from "./vote.js";
+import { MAX_SET_ITEMS, Vote, VoteError } from "./vote.js";
 import { createBoxVideo, createFakeVideo, type VideoOut } from "./video.js";
 
 export interface AppOptions {
@@ -136,7 +136,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     now: o.now,
     tvName: (id) => player.cachedTvs().find((t) => t.id === id)?.name,
     isPlaying: (id) => player.nowPlaying(id) != null && player.nowPlaying(id)!.state !== "error",
-    play: (displayId, itemId) => player.play(displayId, itemId, { resume: false }),
+    play: (displayId, ids, label) => player.playList(displayId, ids, label, { resume: false }),
   });
   const voteTimer = setInterval(() => void vote.tick(), 2000);
   voteTimer.unref();
@@ -153,7 +153,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   player.start();
   void player.tvs(true);
   registerMedia({ bg, player, source, ready });
-  registerSceneActions({ bg, vote, source, ready, tvs: () => player.tvs() });
+  registerSceneActions({ bg, vote, source, ready, tvs: () => player.tvs(), savedSets: () => store.settings.sets });
 
   const auth = createAdminAuth({
     store: createJsonStore(o.dataDir),
@@ -194,6 +194,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       video: { problem: video.problem(), fake: video.fake },
       vote: vote.staffView(),
       tonight: store.settings.tonight,
+      sets: store.settings.sets,
     };
   }
 
@@ -316,7 +317,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       voteHere: !tv || !voteTv || voteTv === tv.id,
     };
     if (v?.winner && !v.open && (!tv || !st.winnerDisplayId || st.winnerDisplayId === tv.id)) {
-      board.upNext = { title: v.winner.title, votes: v.winner.votes, ...(v.winner.poster ? { poster: v.winner.poster } : {}), ...(st.winnerTvName ? { tvName: st.winnerTvName } : {}) };
+      board.upNext = { title: v.winner.title, votes: v.winner.votes, ...(v.winner.poster ? { poster: v.winner.poster } : {}), ...(st.winnerTvName ? { tvName: st.winnerTvName } : {}), ...(v.winner.items ? { items: v.winner.items } : {}) };
     }
     res.json(board);
   });
@@ -435,14 +436,75 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   admin.post(
     "/vote/options",
     safe(async (req, res) => {
-      const b = (req.body ?? {}) as { itemId?: unknown; title?: unknown };
+      const b = (req.body ?? {}) as { itemId?: unknown; title?: unknown; setId?: unknown; set?: unknown };
       const itemId = str(b.itemId, 200);
-      if (itemId) {
+      if (str(b.setId, 200)) {
+        const saved = store.settings.sets.find((x) => x.id === str(b.setId, 200));
+        if (!saved) throw new BadRequest("That saved set is gone.");
+        vote.addSet(saved.name, saved.items);
+      } else if (b.set && typeof b.set === "object") {
+        const s = b.set as { name?: unknown; items?: unknown };
+        vote.addSet(str(s.name, 120), await setItems(s.items));
+      } else if (itemId) {
         needReady();
         vote.add(await source().item(itemId));
       } else if (str(b.title, 200)) vote.addManual(str(b.title, 200));
       else throw new BadRequest("Pick a movie, or type its name.");
       voteDone(res);
+    }),
+  );
+
+  /**
+   * A set's movies as staff sent them: { itemId } from the media server (looked up for the
+   * title, year, runtime and poster) or { title } typed in. Order is kept.
+   */
+  async function setItems(raw: unknown): Promise<SetItem[]> {
+    if (!Array.isArray(raw) || raw.length === 0) throw new BadRequest("Add a movie to the set first.");
+    if (raw.length > MAX_SET_ITEMS) throw new BadRequest(`A set takes up to ${MAX_SET_ITEMS} movies.`);
+    const want = raw.map((r) => (r && typeof r === "object" ? (r as Record<string, unknown>) : {}));
+    if (want.some((r) => str(r.itemId, 200))) needReady();
+    return Promise.all(
+      want.map(async (r): Promise<SetItem> => {
+        const id = str(r.itemId, 200);
+        if (id) {
+          const it = await source().item(id);
+          if (it.kind !== "movie" && it.kind !== "episode") throw new BadRequest(`"${it.title}" isn't a movie: add the movies in it one by one.`);
+          return { itemId: it.id, title: it.title, ...(it.year ? { year: it.year } : {}), ...(it.runtimeSec ? { runtimeSec: it.runtimeSec } : {}), ...(it.poster ? { poster: it.poster } : {}) };
+        }
+        const title = str(r.title, 120);
+        if (!title) throw new BadRequest("Each movie in a set needs a name.");
+        return { itemId: `manual-${randomUUID()}`, title, manual: true };
+      }),
+    );
+  }
+
+  // ---- saved sets: kept for another night's vote. Works with no media server (typed titles).
+  const setsDone = async (res: express.Response) => {
+    await store.saveSettings();
+    res.json({ ok: true, value: store.settings.sets });
+  };
+  /** Saves a set. Same name as a saved one (any case): that one is replaced. */
+  admin.post(
+    "/sets",
+    safe(async (req, res) => {
+      const b = (req.body ?? {}) as { name?: unknown; items?: unknown };
+      const name = str(b.name, 120);
+      if (!name) throw new BadRequest("Give the set a name.");
+      const items = await setItems(b.items);
+      const same = store.settings.sets.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (same) Object.assign(same, { name, items });
+      else {
+        if (store.settings.sets.length >= 100) throw new BadRequest("That's 100 saved sets: remove one first.");
+        store.settings.sets.push({ id: randomUUID(), name, items });
+      }
+      await setsDone(res);
+    }),
+  );
+  admin.delete(
+    "/sets/:id",
+    safe(async (req, res) => {
+      store.settings.sets = store.settings.sets.filter((x) => x.id !== req.params.id);
+      await setsDone(res);
     }),
   );
 
