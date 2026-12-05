@@ -37,15 +37,20 @@ doubletake or screen capture for movies.
 - `server/src/video.ts`:
   - the box's video calls (`bg.playVideo/videoControl/videoStatus`, detected at run time);
   - the dev fake (`MOVIES_FAKE_TVS=1`), which fetches the link to prove it works.
-- `server/src/player.ts`: a session per TV, a queue (series, collection, library shuffle),
-  status polling, Jellyfin reports, events.
+- `server/src/player.ts`: a session per TV, a queue (series, collection, library shuffle, or
+  staff's list via `playList`), status polling, Jellyfin reports, events.
 - `server/src/media.ts`: media_list / media_play / media_stop and status.media.targets.
 - `server/src/app.ts`: the HTTP API; `posters.ts`: signed poster links through the app.
 - `server/src/vote.ts`: the guest vote (in memory): options from the library or typed, the
-  winner through `player.play`; `Player.onFinished` tells it a movie ended by itself.
-- `server/src/sceneActions.ts`: box scene steps. `x-vote-open { displayId, movies, minutes,
-  autoPlay }`: staff's lined-up movies topped up with `source.randomMovies` (movies only,
-  unwatched first); refuses while a vote is open or a winner waits; answers within 3.5 s.
+  winner through `player.playList`; `Player.onFinished` tells it a movie ended by itself.
+  - Sets (0.10.0): `addSet(name, items)` makes one option of an ordered list (same name
+    replaces it); `playableIds` = its media-server movies, which play in order; typed ones
+    are named in a note. Saved sets: `settings.sets` (`cleanSets`), `POST /sets`,
+    `DELETE /sets/:id`; `/vote/options` takes `{ set }` or `{ setId }`. Suggested max 6, no limit
+    short of `MAX_SET_ITEMS` (50). Builder in StaffPage (`SetBuilder`); wording in `client/src/sets.ts`.
+- `server/src/sceneActions.ts`: box scene steps. `x-vote-open { displayId, movies, sets, minutes,
+  autoPlay }`: staff's lined-up options, then `sets` saved sets at random, topped up with
+  `source.randomMovies` (movies only, unwatched first) to `movies`; saved sets need no server; refuses while a vote is open or a winner waits; answers within 3.5 s.
 - Client (routes: player `/` guests, table `/tv` the TV screen, host `/staff`, admin `/admin`):
   - `pages/GuestPage.tsx`: public; what's on, tonight's list, the vote (`/api/public/*`);
   - `pages/StaffPage.tsx`: `useLayout` picks phone (mini bar + full remote), portrait (dock)
