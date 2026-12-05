@@ -1,7 +1,7 @@
-# Bar Games integration report: Movies 0.10.0
+# Bar Games integration report: Movies 0.10.1
 
 - **Level:** 3, an app and a media provider.
-- **SDK:** 0.32.0.
+- **SDK:** 0.33.0.
   - Box 0.27.0: `bg.playVideo` / `videoControl` / `videoStatus`, `bg.tvs()[].video`, and
     the standard `video_started` / `video_stopped` events.
   - Box 0.28.0: Venuebox apps, `video: { kind: "venuebox", model, formats }`.
@@ -9,6 +9,7 @@
   - Box 0.28.2: `kind: "local"`, a screen on the box. Formats are used whatever the kind.
   - Box 0.29.0: `playVideo.tracks`, `videoControl({audio}|{subtitle})`, `videoStatus.audio/subtitle/remote`.
   - Box 0.50.0: `sceneActions` and `adminLinks[].onCast`.
+  - Box 0.51.0: `adminLinks[].autoOpen` (older boxes show the button).
 - **GameKit:** 0.10.6.
 - **Manifest:**
   - `id: movies`, port 3017, `routing.basePath: true`, `network.internet: true`;
@@ -104,10 +105,11 @@ The brief named them `movie_started` / `movie_stopped`. GameBroker asked for the
   without it), a vote open, a winner waiting, an unknown TV, fewer than 2 options.
 - Waits at most 3.5 s for the media server (the box gives a command 5 s).
 
-## Cast link (`adminLinks`, 0.9.0)
+## Cast link (`adminLinks`, 0.9.0; `autoOpen` 0.10.1)
 
-- `{ "path": "/staff#tv={tv}", "name": "Pick a movie", "onCast": true }`: offered after staff
-  cast Movies to a TV. The staff page reads `#tv=` and chooses that TV.
+- `{ "path": "/staff#tv={tv}", "name": "Pick a movie", "onCast": true, "autoOpen": true }`: after staff
+  cast Movies to one TV, box 0.51.0 opens it in the same tab on the iPad that cast; several TVs
+  or an older box: a button. The staff page reads `#tv=` and chooses that TV.
 
 ## Container
 

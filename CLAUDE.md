@@ -94,7 +94,8 @@ doubletake or screen capture for movies.
 - Events: standard `video_started { tv, title }` / `video_stopped { tv }`.
 - SDK 0.18.2: `kind: "local"` (a screen on the box, mpv). `formats` wins whatever the kind
   (`profileFor`, `canSeek`).
-- Vendored SDK 0.32.0 (Movies 0.9.0).
+- Vendored SDK 0.33.0 (Movies 0.10.1): `adminLinks` "Pick a movie" has `autoOpen` (box 0.51.0 opens
+  it in the same tab on the iPad that cast, when one TV was cast; else the button).
 - Box 0.50.0 / SDK 0.32.0 (Movies 0.9.0): the box puts back what a TV showed before a video
   (venue setting "When a video ends"; 8 s grace, so the next play keeps the TV); Movies sends
   nothing, it only stops through `videoControl`. `adminLinks` `onCast` `/staff#tv={tv}`

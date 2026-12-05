@@ -307,7 +307,7 @@ describe("the manifest", () => {
     const step = m.sceneActions![0]!;
     assert.deepEqual([step.command, step.tv], ["x-vote-open", "one"]);
     assert.deepEqual(cleanSceneArgs(step, {}), { movies: 4, sets: 0, minutes: 10, autoPlay: false });
-    assert.deepEqual(m.adminLinks, [{ path: "/staff#tv={tv}", name: "Pick a movie", onCast: true }]);
+    assert.deepEqual(m.adminLinks, [{ path: "/staff#tv={tv}", name: "Pick a movie", onCast: true, autoOpen: true }]);
   });
 
   test("the cast link's TV id comes through the page's hash", () => {

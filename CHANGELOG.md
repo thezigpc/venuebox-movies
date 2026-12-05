@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1 (2026-12-05)
+- SDK 0.33.0 (box 0.51.0). After staff cast Movies to one TV, the iPad that cast opens the
+  staff page for that TV by itself ("Pick a movie" is now `autoOpen`). Casting to several TVs,
+  or an older box, shows the button as before.
+
 ## 0.10.0 (2026-12-05)
 - **Sets of movies in the guest vote.** Staff build a set (a name and its movies, in order),
   and guests vote for it as one choice.

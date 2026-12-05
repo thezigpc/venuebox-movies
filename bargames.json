@@ -2,11 +2,11 @@
   "id": "movies",
   "name": "Movies",
   "kind": "app",
-  "version": "0.10.0",
-  "image": "ghcr.io/thezigpc/movies:0.10.0",
+  "version": "0.10.1",
+  "image": "ghcr.io/thezigpc/movies:0.10.1",
   "port": 3017,
   "sdk": {
-    "version": "0.32.0",
+    "version": "0.33.0",
     "level": 3
   },
   "routes": {
@@ -42,7 +42,7 @@
       ]
     }
   ],
-  "adminLinks": [{ "path": "/staff#tv={tv}", "name": "Pick a movie", "onCast": true }],
+  "adminLinks": [{ "path": "/staff#tv={tv}", "name": "Pick a movie", "onCast": true, "autoOpen": true }],
   "brandable": [
     "displayName",
     "accent"
