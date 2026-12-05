@@ -7,8 +7,9 @@
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { activeAnnouncement, basePath, tableMode, type TableModeController } from "@bargames/sdk/client";
-import { clock, runtime, type TvBoard } from "@movies/shared";
+import { clock, runtime, type SetItem, type TvBoard } from "@movies/shared";
 import { api, img } from "../api";
+import { setSummary, setTitles } from "../sets";
 import { useVenue } from "../useVenue";
 
 const POLL_MS = 3000;
@@ -157,12 +158,13 @@ function VoteBoard({ board, left }: { board: TvBoard; left: number | null }) {
       </p>
       <div className={`tv-options n${Math.min(vote.options.length, 8)}`}>
         {vote.options.slice(0, 8).map((o) => (
-          <div key={o.itemId} className={`tv-option${o.votes > 0 && o.votes === lead ? " lead" : ""}`}>
-            {o.poster ? <img src={img(o.poster)} alt="" /> : <span className="tv-poster-blank">{o.title}</span>}
+          <div key={o.itemId} className={`tv-option${o.items ? " is-set" : ""}${o.votes > 0 && o.votes === lead ? " lead" : ""}`}>
+            {o.items ? <PosterStrip items={o.items} /> : o.poster ? <img src={img(o.poster)} alt="" /> : <span className="tv-poster-blank">{o.title}</span>}
             <span className="tv-option-title">{o.title}</span>
             <span className="tv-option-meta">
-              {[o.year, o.runtimeSec ? runtime(o.runtimeSec) : null].filter(Boolean).join(" · ")}
+              {o.items ? setSummary(o.items) : [o.year, o.runtimeSec ? runtime(o.runtimeSec) : null].filter(Boolean).join(" · ")}
             </span>
+            {o.items && <span className="tv-option-list">{setTitles(o.items)}</span>}
             <span className="tv-bar big">
               <span style={{ width: `${Math.round((o.votes / most) * 100)}%` }} />
             </span>
@@ -174,6 +176,18 @@ function VoteBoard({ board, left }: { board: TvBoard; left: number | null }) {
   );
 }
 
+/** A set's first posters side by side, in the space a single movie's poster takes. */
+function PosterStrip({ items }: { items: SetItem[] }) {
+  return (
+    <span className="tv-strip">
+      {items.slice(0, 4).map((i, at) => (i.poster ? <img key={at} src={img(i.poster)} alt="" /> : <span key={at} className="tv-poster-blank">{i.title.slice(0, 1)}</span>))}
+    </span>
+  );
+}
+
+/** The most titles "Up next" lists before it says how many more. */
+const NEXT_TITLES = 7;
+
 function UpNext({ next }: { next: NonNullable<TvBoard["upNext"]> }) {
   return (
     <section className="tv-next">
@@ -181,6 +195,16 @@ function UpNext({ next }: { next: NonNullable<TvBoard["upNext"]> }) {
       <div className="tv-next-text">
         <span className="tv-kicker">Up next</span>
         <h1>{next.title}</h1>
+        {next.items && (
+          <ol className="tv-next-list">
+            {next.items.slice(0, next.items.length > NEXT_TITLES ? NEXT_TITLES - 1 : NEXT_TITLES).map((t, i) => (
+              <li key={`${t}-${i}`}>
+                {i + 1}. {t}
+              </li>
+            ))}
+            {next.items.length > NEXT_TITLES && <li className="more">and {next.items.length - NEXT_TITLES + 1} more</li>}
+          </ol>
+        )}
         <p className="tv-sub">
           The vote picked it{next.votes ? ` with ${next.votes === 1 ? "1 vote" : `${next.votes} votes`}` : ""}.
           {next.tvName ? ` It plays on ${next.tvName}.` : ""}

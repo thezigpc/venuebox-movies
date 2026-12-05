@@ -530,6 +530,10 @@
 .mv-sheet > p {
   margin: 0;
 }
+/* A long sheet scrolls; nothing in it is squeezed to fit. */
+.mv-sheet > * {
+  flex-shrink: 0;
+}
 .mv-sheet-title {
   margin: 0;
   font-size: 1.5rem;
@@ -634,6 +638,33 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+.mv-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mv-listrow-text strong,
+.mv-listrow-text > span {
+  overflow-wrap: anywhere;
+}
+.mv-rowbtns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.is-phone .mv-rowbtns {
+  gap: 0;
+}
+/* The set builder's search results: their own scroll, so the list below stays near. */
+.mv-results {
+  max-height: 40dvh;
+  overflow-y: auto;
+}
+.mv-total {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .mv-pill {
   border-radius: 22px;
@@ -831,6 +862,12 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+/* A winning set's titles, in order. */
+.g-set {
+  margin: 4px 0 0;
+  padding-left: 1.4em;
+  font-size: 0.9rem;
 }
 .g-vote-btn {
   border-radius: 22px;
@@ -1147,6 +1184,82 @@
   font-size: 2.4vh;
   margin-top: 0.4vh;
 }
+/* A set: a strip of its posters where a movie has one, the same size in every layout (the
+   rules for .tv-option img and .tv-poster-blank above don't reach into it). */
+.tv-option .tv-strip {
+  display: flex;
+  justify-content: center;
+  gap: 0.4vh;
+  height: 36vh;
+  width: 100%;
+  margin-bottom: 1vh;
+  overflow: hidden;
+  border-radius: 1vh;
+}
+.tv-option .tv-strip > img,
+.tv-option .tv-strip > .tv-poster-blank {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 0;
+  height: 100%;
+  max-width: 24vh;
+  aspect-ratio: auto;
+  margin: 0;
+  padding: 0;
+  border-radius: 0.6vh;
+  object-fit: cover;
+}
+.tv-option .tv-strip > .tv-poster-blank {
+  font-size: 3vh;
+  font-weight: 700;
+}
+.tv-option-list {
+  min-width: 0;
+  font-size: 2.2vh;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-options.n5 .tv-option.is-set,
+.tv-options.n6 .tv-option.is-set {
+  grid-template-rows: auto auto auto 1fr auto;
+}
+.tv-options.n5 .tv-option .tv-strip,
+.tv-options.n6 .tv-option .tv-strip {
+  grid-row: 1 / span 5;
+  align-self: center;
+  width: 16vh;
+  height: 24vh;
+  margin: 0;
+}
+.tv-options.n5 .tv-option .tv-strip > img,
+.tv-options.n5 .tv-option .tv-strip > .tv-poster-blank,
+.tv-options.n6 .tv-option .tv-strip > img,
+.tv-options.n6 .tv-option .tv-strip > .tv-poster-blank {
+  height: 100%;
+  margin: 0;
+}
+.tv-options.n7 .tv-option .tv-strip,
+.tv-options.n8 .tv-option .tv-strip {
+  height: 15vh;
+  margin-bottom: 0.4vh;
+}
+.tv-options.n7 .tv-option .tv-strip > img,
+.tv-options.n7 .tv-option .tv-strip > .tv-poster-blank,
+.tv-options.n8 .tv-option .tv-strip > img,
+.tv-options.n8 .tv-option .tv-strip > .tv-poster-blank {
+  height: 100%;
+  max-width: 10vh;
+  margin: 0;
+}
+.tv-options.n7 .tv-option.is-set,
+.tv-options.n8 .tv-option.is-set {
+  gap: 0.3vh;
+}
+.tv-options.n7 .tv-option-list,
+.tv-options.n8 .tv-option-list {
+  font-size: 2vh;
+}
 .tv-option-title {
   font-size: 3vh;
   font-weight: 700;
@@ -1187,6 +1300,24 @@
 }
 .tv-next h1 {
   font-size: 8vh;
+}
+.tv-next-text {
+  min-width: 0;
+}
+.tv-next-list {
+  list-style: none;
+  margin: 2vh 0 0;
+  padding: 0;
+  font-size: 3.2vh;
+  line-height: 1.35;
+}
+.tv-next-list li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-next-list li.more {
+  color: var(--muted);
 }
 .tv-soon {
   margin-top: 4vh;

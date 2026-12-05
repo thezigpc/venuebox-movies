@@ -167,6 +167,63 @@ describe("x-vote-open", () => {
   });
 });
 
+describe("x-vote-open with saved sets", () => {
+  const save = (name: string, items: unknown[] = [{ title: `${name} 1` }, { title: `${name} 2` }]) => t.api("POST", "/api/admin/sets", { name, items });
+
+  test("saved sets first, then random movies up to the number asked", async () => {
+    await connect(t, jf);
+    await save("Robot night", [{ itemId: "m2" }]);
+    await save("Home night");
+    const r = await open({ displayId: "atv", movies: 4, sets: 2 });
+    assert.deepEqual(r, { ok: true, message: "Vote open on Bar Apple TV: 4 options (2 sets), closes in 10 min." });
+    const v = await vote();
+    assert.deepEqual(titles(v).slice(0, 2).sort(), ["Home night", "Robot night"], "picked at random");
+    assert.deepEqual(titles(v).slice(2), ["Big Movie", "Third Movie"]);
+    assert.equal(t.tvs.plays.length, 0);
+  });
+
+  test("only as many sets as asked, never more than the options; a lined-up set isn't doubled", async () => {
+    await connect(t, jf);
+    for (const n of ["A", "B", "C"]) await save(n);
+    await t.api("POST", "/api/admin/vote/options", { setId: (await t.api<StaffState>("GET", "/api/admin/state")).body.sets[0]!.id });
+    const r = await open({ displayId: "atv", movies: 2, sets: 6 });
+    assert.equal(r.message, "Vote open on Bar Apple TV: 2 sets, closes in 10 min.");
+    assert.equal(new Set(titles(await vote())).size, 2);
+    assert.equal(titles(await vote())[0], "A");
+  });
+
+  test("no media server: enough saved sets open the vote", async () => {
+    await save("A");
+    await save("B");
+    const r = await open({ displayId: "atv", movies: 4, sets: 2 });
+    assert.deepEqual(r, { ok: true, message: "Vote open on Bar Apple TV: 2 sets, closes in 10 min." });
+    assert.equal((await vote()).open, true);
+  });
+
+  test("no media server and too few sets: refused, and nothing is left behind", async () => {
+    await save("A");
+    assert.deepEqual(await open({ displayId: "atv", sets: 3 }), { ok: false, message: "There aren't enough saved sets, and Movies isn't connected to a media server." });
+    assert.deepEqual(titles(await vote()), []);
+  });
+
+  test("a vote that fails to open removes the sets it added, and only those", async () => {
+    await save("A");
+    await save("B");
+    await stage({ title: "Our Home Video" });
+    assert.deepEqual(await open({ displayId: "nope", movies: 3, sets: 2 }), { ok: false, message: "The box doesn't list that TV." });
+    assert.deepEqual(titles(await vote()), ["Our Home Video"]);
+  });
+
+  test("the media server failing removes the sets too", async () => {
+    await connect(t, jf);
+    await save("A");
+    await jf.close();
+    const r = await open({ displayId: "atv", sets: 1 });
+    assert.match(r.message, /^The vote didn't open: /);
+    assert.deepEqual(titles(await vote()), []);
+  });
+});
+
 describe("x-vote-open timing", () => {
   function setup(randomMovies: () => Promise<never[]>) {
     let handler!: (c: { args: Record<string, unknown> }) => Promise<Answer>;
@@ -175,6 +232,28 @@ describe("x-vote-open timing", () => {
     registerSceneActions({ bg, vote: v, source: () => ({ randomMovies }) as never, ready: () => true, tvs: async () => [], answerWithinMs: 50 });
     return { v, run: () => handler({ args: { displayId: "atv" } }) };
   }
+
+  const sets = ["First", "Second", "Third"].map((name) => ({ id: name, name, items: [{ itemId: `manual-${name}`, title: name, manual: true }] }));
+
+  test("the shuffle picks the sets", async () => {
+    let handler!: (c: { args: Record<string, unknown> }) => Promise<Answer>;
+    const bg = { onCommand: (_: string, h: typeof handler) => void (handler = h) } as unknown as BarGames;
+    const v = new Vote({ tvName: () => "Bar", isPlaying: () => false, play: async () => undefined });
+    registerSceneActions({ bg, vote: v, source: () => ({}) as never, ready: () => false, tvs: async () => [], savedSets: () => sets, shuffle: (a) => [...a].reverse() });
+    assert.equal((await handler({ args: { displayId: "atv", movies: 4, sets: 2 } })).message, "Vote open on Bar: 2 sets, closes in 10 min.");
+    assert.deepEqual(v.staffView().options.map((o) => o.title), ["Third", "Second"]);
+  });
+
+  test("a slow media server leaves no set behind", async () => {
+    let handler!: (c: { args: Record<string, unknown> }) => Promise<Answer>;
+    const bg = { onCommand: (_: string, h: typeof handler) => void (handler = h) } as unknown as BarGames;
+    const v = new Vote({ tvName: () => "Bar", isPlaying: () => false, play: async () => undefined });
+    const source = () => ({ randomMovies: () => new Promise((r) => setTimeout(() => r([]), 200)) }) as never;
+    registerSceneActions({ bg, vote: v, source, ready: () => true, tvs: async () => [], savedSets: () => sets, answerWithinMs: 50 });
+    assert.equal((await handler({ args: { displayId: "atv", sets: 2 } })).message, "The media server didn't answer in time.");
+    assert.equal(v.staffView().options.length, 0);
+    await new Promise((r) => setTimeout(r, 250));
+  });
 
   test("a slow media server: answered in time, no vote opened", async () => {
     const s = setup(() => new Promise((r) => setTimeout(() => r([]), 200)));

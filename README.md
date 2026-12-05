@@ -41,11 +41,17 @@ When staff press play, the movie replaces it in the TV's own player. For now it 
 whole venue; per-TV content comes when the box can tell a cast page which TV it's on. After a
 movie, the box puts back what the TV showed before (the venue's choice).
 
+**Sets:** a vote choice can be a set, such as "Robot night": a name and some movies in order.
+If it wins and staff start it, they play one after another. Staff can mix the media server's
+movies with typed-in titles (only the server's ones play), reorder them, and save a set for
+another night. We suggest 6 movies at most. With no media server, sets are typed titles:
+guests vote and the winner is announced.
+
 **From the box admin** (box 0.50.0): a scene can include **Open a movie vote** for one TV, with
-how many movies, how many minutes, and whether the winner starts by itself (off by default).
-The movies staff lined up are used, topped up with random unwatched ones first. Right after
-staff cast Movies to a TV, the admin offers **Pick a movie**, which opens the staff page on
-that TV.
+how many choices, how many of them are saved sets (picked at random), how many minutes, and
+whether the winner starts by itself (off by default). What staff lined up is used, then the
+saved sets, then random movies, unwatched first. Right after staff cast Movies to a TV, the
+admin offers **Pick a movie**, which opens the staff page on that TV.
 
 **With no media server**, the app still runs the guest page: staff type tonight's movies and
 the movies for a vote by hand, and put the winner on themselves.

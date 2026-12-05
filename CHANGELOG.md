@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0 (2026-12-05)
+- **Sets of movies in the guest vote.** Staff build a set (a name and its movies, in order),
+  and guests vote for it as one choice.
+  - Movies come from the media server (a whole collection can be added at once) or are typed
+    in. If the set wins and staff start it, the media server's movies play one after another,
+    in order. Typed-in ones are named, for staff to put on.
+  - Sets can be reordered and saved for another night.
+  - With no media server, a set of typed titles works too: it's voted on and announced.
+  - We suggest 6 movies at most; there's no limit short of 50.
+- **The "Open a movie vote" scene step can put up saved sets** picked at random (new "sets"
+  argument). With enough of them, it works with no media server.
+
 ## 0.9.0 (2026-12-04)
 - SDK 0.32.0 (box 0.50.0).
 - **A scene step, "Open a movie vote".** Staff put it in a box scene and set how many movies

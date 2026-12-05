@@ -8,11 +8,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { BoxAdminLink, VenueAnnouncement } from "@bargames/gamekit/client";
 import { bgUrl } from "@bargames/sdk/client";
-import { clock, QUALITIES, runtime, type Card, type FileDetails, type Library, type Quality, type StaffState, type TvInfo, type VoteCloses, type VoteStaff } from "@movies/shared";
+import { clock, QUALITIES, runtime, SET_SUGGESTED_MAX, type Card, type FileDetails, type Library, type Quality, type SavedSet, type SetItem, type StaffState, type TvInfo, type VoteCloses, type VoteStaff } from "@movies/shared";
 import { api, ApiError, img, type ControlAction, type ItemWithFit } from "../api";
 import { AuthGate, useStaffAuth } from "../components/Auth";
 import { IconBack, IconCheck, IconDown, IconGear, IconPause, IconPlay, IconPlus, IconSearch, IconStop, IconUp, IconVote, IconX } from "../components/Icons";
 import { defaults, hasChoices, isDefault, toChoice, trackWords, TrackPicker, type Picked } from "../components/Tracks";
+import { moviesWords, setSummary, setTitles, totalRuntime } from "../sets";
 import { useVenue } from "../useVenue";
 
 type Notify = (text: string, error?: boolean) => void;
@@ -285,6 +286,7 @@ function UpNext({ tv, vote, r }: { tv: TvInfo; vote: VoteStaff; r: ReturnType<ty
       <span className="mv-upnext-text">
         <span className="mv-field-label">Up next · won the vote</span>
         <strong>{vote.winner.title}</strong>
+        {vote.winner.items && <span className="muted small">{vote.winner.items.join(", ")}</span>}
       </span>
       <button disabled={r.busy} onClick={() => void r.run(() => api.votePlay())}>
         Play now
@@ -379,8 +381,11 @@ function VoteSummary({ vote, tvs, onOpen, notify, reload }: { vote: VoteStaff; t
         {vote.open && vote.closesInSec != null && <span className="g-closes">{clock(vote.closesInSec)} left</span>}
       </div>
       {vote.winner && !vote.open ? (
-        <span>
-          {vote.winner.title} <span className="muted">({votesWords(vote.winner.votes)})</span>
+        <span className="mv-stack">
+          <span>
+            {vote.winner.title} <span className="muted">({votesWords(vote.winner.votes)})</span>
+          </span>
+          {vote.winner.items && <span className="muted small">{vote.winner.items.join(", ")}</span>}
         </span>
       ) : (
         [...vote.options]
@@ -411,6 +416,222 @@ function VoteSummary({ vote, tvs, onOpen, notify, reload }: { vote: VoteStaff; t
   );
 }
 
+// ------------------------------------------------------------------ sets of movies
+
+/** A movie in the set being built. `key`: only for the list on screen. */
+type DraftItem = SetItem & { key: string };
+interface SetDraft {
+  name: string;
+  items: DraftItem[];
+  /** Opened from a saved set. */
+  saved?: boolean;
+}
+
+let draftKeys = 0;
+const draftKey = () => `d${++draftKeys}`;
+const emptyDraft = (): SetDraft => ({ name: "", items: [] });
+const draftOf = (s: SavedSet): SetDraft => ({ name: s.name, items: s.items.map((i) => ({ ...i, key: draftKey() })), saved: true });
+const fromCard = (c: Card): DraftItem => ({ key: draftKey(), itemId: c.id, title: c.title, ...(c.year ? { year: c.year } : {}), ...(c.runtimeSec ? { runtimeSec: c.runtimeSec } : {}), ...(c.poster ? { poster: c.poster } : {}) });
+const itemWords = (i: SetItem) => (i.manual ? "Typed in: staff put it on" : [i.year, i.runtimeSec ? runtime(i.runtimeSec) : ""].filter(Boolean).join(" · "));
+
+/** The media server's movies, episodes and collections, to put in a set. */
+function SetSearch({ have, onAdd, notify }: { have: Set<string>; onAdd: (cards: Card[]) => void; notify: Notify }) {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<Card[] | null>(null);
+  const [adding, setAdding] = useState("");
+  useEffect(() => {
+    if (q.trim().length < 2) return void setResults(null);
+    // An answer to an older search is dropped.
+    let live = true;
+    const t = window.setTimeout(() => {
+      api.search(q).then(
+        (found) => live && setResults(found.filter((c) => c.kind === "movie" || c.kind === "episode" || c.kind === "collection")),
+        (err: Error) => live && notify(err.message, true),
+      );
+    }, 300);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [q, notify]);
+
+  const addAll = async (c: Card) => {
+    setAdding(c.id);
+    try {
+      const movies = (await api.item(c.id)).children?.filter((x) => x.kind === "movie") ?? [];
+      if (movies.length) onAdd(movies);
+      else notify(`There are no movies in ${c.title}.`, true);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "That didn't add.", true);
+    } finally {
+      setAdding("");
+    }
+  };
+
+  return (
+    <>
+      <label className="mv-search">
+        <IconSearch size={18} />
+        <input type="search" placeholder="Search movies and collections" aria-label="Search for movies to put in the set" value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" />
+      </label>
+      {results && (
+        <div className="mv-results">
+          {!results.length && <p className="muted">Nothing found for “{q}”.</p>}
+          {results.map((c) => {
+            const added = have.has(c.id);
+            return (
+              <div key={c.id} className="mv-listrow">
+                {c.poster ? <img className="mv-listrow-poster" src={img(c.poster)} alt="" loading="lazy" /> : <span className="mv-listrow-poster blank">{c.title.slice(0, 1)}</span>}
+                <span className="mv-listrow-text">
+                  <strong>{c.title}</strong>
+                  <span className="muted small">{c.kind === "collection" ? ["Collection", c.subtitle].filter(Boolean).join(" · ") : (c.subtitle ?? c.year ?? "")}</span>
+                </span>
+                {c.kind === "collection" ? (
+                  <button disabled={!!adding} onClick={() => void addAll(c)}>
+                    {adding === c.id ? "Adding…" : "Add all"}
+                  </button>
+                ) : (
+                  <button disabled={added} onClick={() => onAdd([c])} aria-label={added ? `${c.title} is in the set` : `Add ${c.title} to the set`}>
+                    {added ? "Added" : "Add"}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Builds a set: a name and movies in the order they play, then puts it in the vote. */
+function SetBuilder({ draft, onChange, onDone, ready, r, notify }: { draft: SetDraft; onChange: (fn: (d: SetDraft) => SetDraft) => void; onDone: () => void; ready: boolean; r: ReturnType<typeof useRemote>; notify: Notify }) {
+  const [typed, setTyped] = useState("");
+  const [save, setSave] = useState(true);
+  const items = draft.items;
+  const name = draft.name.trim();
+  const total = totalRuntime(items);
+  const ends = total ? new Date(Date.now() + total * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+  const setItems = (fn: (items: DraftItem[]) => DraftItem[]) => onChange((d) => ({ ...d, items: fn(d.items) }));
+
+  const addCards = (cards: Card[]) => {
+    const have = new Set(items.map((i) => i.itemId));
+    const fresh = cards.filter((c) => !have.has(c.id)).map(fromCard);
+    setItems((cur) => [...cur, ...fresh.filter((f) => !cur.some((i) => i.itemId === f.itemId))]);
+  };
+  const addTyped = (e: FormEvent) => {
+    e.preventDefault();
+    const title = typed.trim();
+    if (!title) return;
+    const key = draftKey();
+    setItems((cur) => [...cur, { key, itemId: key, title, manual: true }]);
+    setTyped("");
+  };
+  const move = (at: number, by: number) =>
+    setItems((cur) => {
+      const next = [...cur];
+      const [it] = next.splice(at, 1);
+      next.splice(at + by, 0, it!);
+      return next;
+    });
+  const add = () =>
+    void r.run(async () => {
+      const refs = items.map((i) => (i.manual ? { title: i.title } : { itemId: i.itemId }));
+      if (save) await api.setSave(name, refs);
+      await api.voteAdd({ set: { name, items: refs } });
+      notify(`${name} is in the guest vote.`);
+      onDone();
+    });
+
+  return (
+    <>
+      <h2 className="mv-sheet-title">{draft.saved ? "Edit the set" : "New set"}</h2>
+      <p className="muted">A set is one choice in the vote. If it wins, its movies play one after another, in this order.</p>
+      <input value={draft.name} onChange={(e) => onChange((d) => ({ ...d, name: e.target.value }))} placeholder="Name the set, e.g. Robot night" aria-label="The set's name" maxLength={120} />
+      {draft.saved && <p className="muted small">Saving under the same name replaces the saved set.</p>}
+
+      <h3 className="mv-h">Add movies</h3>
+      {ready && <SetSearch have={new Set(items.map((i) => i.itemId))} onAdd={addCards} notify={notify} />}
+      <form className="mv-addrow" onSubmit={addTyped}>
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type a movie's name" aria-label="A movie to add to the set" maxLength={120} />
+        <button disabled={!typed.trim()}>
+          <IconPlus size={16} /> Add
+        </button>
+      </form>
+
+      <h3 className="mv-h">In play order</h3>
+      {!items.length && <p className="muted">No movies yet.</p>}
+      {items.map((i, at) => (
+        <div key={i.key} className="mv-listrow">
+          {i.poster ? <img className="mv-listrow-poster" src={img(i.poster)} alt="" /> : <span className="mv-listrow-poster blank">{i.title.slice(0, 1)}</span>}
+          <span className="mv-listrow-text">
+            <strong>
+              {at + 1}. {i.title}
+            </strong>
+            <span className="muted small">{itemWords(i)}</span>
+          </span>
+          <span className="mv-rowbtns">
+            <button className="mv-icon" disabled={at === 0} onClick={() => move(at, -1)} aria-label={`Move ${i.title} up`}>
+              <IconUp size={18} />
+            </button>
+            <button className="mv-icon" disabled={at === items.length - 1} onClick={() => move(at, 1)} aria-label={`Move ${i.title} down`}>
+              <IconDown size={18} />
+            </button>
+            <button className="mv-icon" onClick={() => setItems((cur) => cur.filter((x) => x.key !== i.key))} aria-label={`Remove ${i.title} from the set`}>
+              <IconX size={18} />
+            </button>
+          </span>
+        </div>
+      ))}
+      {items.length > 0 && <p className="mv-total">{[moviesWords(items.length), total ? runtime(total) : "", ends ? `ends around ${ends} if it starts now` : ""].filter(Boolean).join(" · ")}</p>}
+      {items.length > SET_SUGGESTED_MAX && <p className="muted small">Long set: we suggest {SET_SUGGESTED_MAX} movies at most.</p>}
+
+      <label className="check">
+        <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} /> Save it for another night
+      </label>
+      <div className="mv-two">
+        <button className="primary" disabled={r.busy || !name || !items.length} onClick={add}>
+          Add to the vote
+        </button>
+        <button disabled={r.busy} onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** Sets staff kept for another night. */
+function SavedSets({ sets, onEdit, r }: { sets: SavedSet[]; onEdit: (s: SavedSet) => void; r: ReturnType<typeof useRemote> }) {
+  if (!sets.length) return null;
+  return (
+    <>
+      <h3 className="mv-h">Saved sets</h3>
+      {sets.map((s) => (
+        <div key={s.id} className="mv-listrow">
+          <span className="mv-listrow-text">
+            <strong>{s.name}</strong>
+            <span className="muted small">{setSummary(s.items)}</span>
+          </span>
+          <span className="mv-rowbtns">
+            <button disabled={r.busy} onClick={() => void r.run(() => api.voteAdd({ setId: s.id }))} aria-label={`Add ${s.name} to the vote`}>
+              Add
+            </button>
+            <button disabled={r.busy} onClick={() => onEdit(s)} aria-label={`Edit ${s.name}`}>
+              Edit
+            </button>
+            <button className="mv-icon" disabled={r.busy} onClick={() => window.confirm(`Remove the saved set "${s.name}"?`) && void r.run(() => api.setRemove(s.id))} aria-label={`Remove the saved set ${s.name}`}>
+              <IconX size={18} />
+            </button>
+          </span>
+        </div>
+      ))}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ the vote sheet
+
 function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: StaffState; selectedTv: string; onClose: () => void; notify: Notify; reload: () => Promise<void> }) {
   const vote = state.vote;
   const tvs = state.tvs;
@@ -421,6 +642,8 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
   const [minutes, setMinutes] = useState(10);
   // Off unless staff ask: they review the result and press play.
   const [autoPlay, setAutoPlay] = useState(false);
+  // The set being built: its view takes over the sheet until it's added or cancelled.
+  const [draft, setDraft] = useState<SetDraft | null>(null);
   const target = tvs.find((t) => t.displayId === tv);
   const allManual = vote.options.length > 0 && vote.options.every((o) => o.manual);
   const addTyped = (e: FormEvent) => {
@@ -431,9 +654,22 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
   const open = () => void r.run(() => api.voteOpen({ ...(target && !allManual ? { displayId: target.displayId } : {}), closes: closes === "movie-end" && (!target || allManual) ? "manual" : closes, minutes, autoPlay }));
   const most = Math.max(1, ...vote.options.map((o) => o.votes));
 
+  if (draft)
+    // No closing by a tap beside the sheet here: that would throw the list away.
+    return (
+      <div className="sheet-back">
+        <div key="set" className="sheet mv-sheet" role="dialog" aria-modal="true" aria-label="A set of movies">
+          <button className="sheet-close" onClick={onClose} aria-label="Close">
+            <IconX />
+          </button>
+          <SetBuilder draft={draft} onChange={(fn) => setDraft((d) => d && fn(d))} onDone={() => setDraft(null)} ready={state.ready} r={r} notify={notify} />
+        </div>
+      </div>
+    );
+
   return (
     <div className="sheet-back" onClick={onClose}>
-      <div className="sheet mv-sheet" role="dialog" aria-modal="true" aria-label="Guest vote" onClick={(e) => e.stopPropagation()}>
+      <div key="vote" className="sheet mv-sheet" role="dialog" aria-modal="true" aria-label="Guest vote" onClick={(e) => e.stopPropagation()}>
         <button className="sheet-close" onClick={onClose} aria-label="Close">
           <IconX />
         </button>
@@ -446,6 +682,7 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
             <strong>
               The result: {vote.winner.title} won ({votesWords(vote.winner.votes)})
             </strong>
+            {vote.winner.items && <span className="muted small">{vote.winner.items.join(", ")}</span>}
             {vote.results?.map((x, i) => (
               <div key={`${x.title}-${i}`} className="mv-votecard-row">
                 <span>{x.title}</span>
@@ -482,6 +719,7 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
                 <span className="g-opt-fill" style={{ width: `${Math.round((o.votes / most) * 100)}%`, opacity: o.votes ? 0.14 : 0 }} />
                 <span className="g-opt-text">
                   <strong>{o.title}</strong>
+                  {o.items && <span className="muted small">{setTitles(o.items)}</span>}
                 </span>
                 <span>{votesWords(o.votes)}</span>
               </div>
@@ -498,14 +736,22 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
           </>
         ) : (
           <>
-            <h3 className="mv-h">Movies in the vote</h3>
+            <h3 className="mv-h">In the vote</h3>
             {!vote.options.length && <p className="muted">None yet. {state.ready ? 'Open a movie and press "Add to a vote", or type one here.' : "Type the movies here."}</p>}
             {vote.options.map((o) => (
               <div key={o.itemId} className="mv-listrow">
                 {o.poster ? <img className="mv-listrow-poster" src={img(o.poster)} alt="" /> : <span className="mv-listrow-poster blank">{o.title.slice(0, 1)}</span>}
                 <span className="mv-listrow-text">
                   <strong>{o.title}</strong>
-                  <span className="muted small">{o.manual ? "Typed in: staff put it on" : [o.year, o.runtimeSec ? runtime(o.runtimeSec) : ""].filter(Boolean).join(" · ")}</span>
+                  {o.items ? (
+                    <>
+                      <span className="muted small">{setSummary(o.items)}</span>
+                      <span className="muted small">{setTitles(o.items)}</span>
+                      {(o.playableCount ?? 0) < o.items.length && <span className="muted small">{o.playableCount ? `${o.playableCount} of ${o.items.length} on the media server` : "Typed in: staff put it on"}</span>}
+                    </>
+                  ) : (
+                    <span className="muted small">{itemWords(o)}</span>
+                  )}
                 </span>
                 <button className="mv-icon" disabled={r.busy} onClick={() => void r.run(() => api.voteRemove(o.itemId))} aria-label={`Remove ${o.title} from the vote`}>
                   <IconX size={18} />
@@ -518,6 +764,10 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
                 <IconPlus size={16} /> Add
               </button>
             </form>
+            <button onClick={() => setDraft(emptyDraft())}>
+              <IconPlus size={16} /> New set
+            </button>
+            <SavedSets sets={state.sets} onEdit={(s) => setDraft(draftOf(s))} r={r} />
 
             {tvs.length > 0 && !allManual && (
               <>
@@ -563,7 +813,7 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
             <button className="primary big" disabled={r.busy || vote.options.length < 2} onClick={open}>
               Open the vote
             </button>
-            {vote.options.length < 2 && <p className="muted small">A vote needs at least two movies.</p>}
+            {vote.options.length < 2 && <p className="muted small">A vote needs at least two options.</p>}
           </>
         )}
       </div>

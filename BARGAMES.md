@@ -1,4 +1,4 @@
-# Bar Games integration report: Movies 0.9.0
+# Bar Games integration report: Movies 0.10.0
 
 - **Level:** 3, an app and a media provider.
 - **SDK:** 0.32.0.
@@ -90,15 +90,18 @@ The brief named them `movie_started` / `movie_stopped`. GameBroker asked for the
   - `nowPlaying.title`, and `listName` = "N more from <collection>";
   - `itemId` is what was picked.
 
-## Scene steps (`sceneActions`, `server/src/sceneActions.ts`, 0.9.0)
+## Scene steps (`sceneActions`, `server/src/sceneActions.ts`, 0.9.0; sets 0.10.0)
 
-- **x-vote-open** "Open a movie vote", `tv: "one"`. Args: `movies` (2 to 6, default 4),
+- **x-vote-open** "Open a movie vote", `tv: "one"`. Args: `movies` (how many options, 2 to 6,
+  default 4), `sets` (how many of them are saved sets, picked at random, 0 to 6, default 0),
   `minutes` (0 to 120, default 10; 0: staff close it), `autoPlay` (default false; only a
   literal true counts).
-- The movies staff lined up stay, topped up with random library movies, unwatched first. A
-  vote that doesn't open leaves that list as it was.
-- Refuses with a sentence for the scene's run list: no TV, not connected, a vote open, a
-  winner waiting, an unknown TV, fewer than 2 movies.
+- What staff lined up stays, then the saved sets go in, then random library movies, unwatched
+  first. A vote that doesn't open leaves the list as it was.
+- With no media server it opens when what's lined up and the saved sets make at least 2
+  options.
+- Refuses with a sentence for the scene's run list: no TV, not connected (and too little
+  without it), a vote open, a winner waiting, an unknown TV, fewer than 2 options.
 - Waits at most 3.5 s for the media server (the box gives a command 5 s).
 
 ## Cast link (`adminLinks`, 0.9.0)

@@ -7,6 +7,7 @@ import { bgUrl } from "@bargames/sdk/client";
 import { clock, runtime, type PublicState } from "@movies/shared";
 import { api, img } from "../api";
 import { IconCheck } from "../components/Icons";
+import { setSummary, setTitles } from "../sets";
 import { useVenue } from "../useVenue";
 
 const VOTER_KEY = "movies.voter";
@@ -165,7 +166,14 @@ export function GuestPage() {
                     {o.poster ? <img className="g-opt-poster" src={img(o.poster)} alt="" /> : <span className="g-opt-poster blank">{o.title.slice(0, 1)}</span>}
                     <span className="g-opt-text">
                       <strong>{o.title}</strong>
-                      {(o.year || o.runtimeSec) && <span className="muted small">{[o.year, o.runtimeSec ? runtime(o.runtimeSec) : ""].filter(Boolean).join(" · ")}</span>}
+                      {o.items ? (
+                        <>
+                          <span className="muted small">{setSummary(o.items)}</span>
+                          <span className="muted small">{setTitles(o.items)}</span>
+                        </>
+                      ) : (
+                        (o.year || o.runtimeSec) && <span className="muted small">{[o.year, o.runtimeSec ? runtime(o.runtimeSec) : ""].filter(Boolean).join(" · ")}</span>
+                      )}
                       <span className="small">{o.votes === 0 ? "No votes yet" : o.votes === 1 ? "1 vote" : `${o.votes} votes`}</span>
                     </span>
                     {mine ? (
@@ -197,6 +205,13 @@ export function GuestPage() {
                     Won with {vote.winner.votes === 1 ? "1 vote" : `${vote.winner.votes} votes`}
                     {". The staff will put it on."}
                   </span>
+                  {vote.winner.items && (
+                    <ol className="g-set">
+                      {vote.winner.items.map((t, i) => (
+                        <li key={`${t}-${i}`}>{t}</li>
+                      ))}
+                    </ol>
+                  )}
                 </span>
               </div>
             </section>
