@@ -100,7 +100,7 @@ export const api = {
   voteClear: () => v(request<{ value: VoteStaff }>("DELETE", "/api/admin/vote")),
   setSave: (name: string, items: SetItemRef[]) => v(request<{ value: SavedSet[] }>("POST", "/api/admin/sets", { name, items })),
   setRemove: (id: string) => v(request<{ value: SavedSet[] }>("DELETE", `/api/admin/sets/${encodeURIComponent(id)}`)),
-  tonightAdd: (title: string, when: string) => v(request<{ value: TonightEntry[] }>("POST", "/api/admin/tonight", { title, when })),
+  tonightAdd: (o: { title: string } | { itemId: string }, when: string) => v(request<{ value: TonightEntry[] }>("POST", "/api/admin/tonight", { ...o, when })),
   tonightSet: (id: string, patch: Partial<TonightEntry>) => v(request<{ value: TonightEntry[] }>("PUT", `/api/admin/tonight/${encodeURIComponent(id)}`, patch)),
   tonightRemove: (id: string) => v(request<{ value: TonightEntry[] }>("DELETE", `/api/admin/tonight/${encodeURIComponent(id)}`)),
 

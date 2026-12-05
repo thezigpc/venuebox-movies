@@ -199,6 +199,9 @@ export interface TonightEntry {
   when?: string;
   /** It's on right now. */
   onNow: boolean;
+  /** Found in the library (not typed): its year and signed poster path. */
+  year?: number;
+  poster?: string;
 }
 
 /** One movie in a set: from the media server (itemId) or typed in by staff (manual). */

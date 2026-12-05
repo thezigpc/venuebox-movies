@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2 (2026-12-05)
+- **Search the library** next to typing a name, in the guest vote and in tonight's list (the set
+  builder had it already). In the vote, "Add all" on a collection adds it as one set. Tonight's
+  entries from the library show their year and poster; guests still get titles and posters only.
+- Works with no API keys: it searches the media server.
+
 ## 0.10.1 (2026-12-05)
 - SDK 0.33.0 (box 0.51.0). After staff cast Movies to one TV, the iPad that cast opens the
   staff page for that TV by itself ("Pick a movie" is now `autoOpen`). Casting to several TVs,

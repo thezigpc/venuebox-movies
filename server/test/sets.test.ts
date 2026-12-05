@@ -192,6 +192,20 @@ describe("sets through the app", () => {
     assert.equal((await fetch(`${t.url}/api/admin/sets`, { method: "POST" })).status, 401);
   });
 
+  test("tonight's list from the library: title, year and poster, no id and no link for guests", async () => {
+    assert.equal((await t.api("POST", "/api/admin/tonight", { itemId: "m2" })).status, 409, "needs the media server");
+    await connect(t, jf);
+    const r = await t.api<{ value: { title: string; year?: number; poster?: string; when?: string }[] }>("POST", "/api/admin/tonight", { itemId: "m2", when: "9 pm" });
+    assert.equal(r.status, 200);
+    const e = r.body.value[0]!;
+    assert.deepEqual([e.title, e.year, e.when], ["Plain Movie", 2010, "9 pm"]);
+    assert.match(e.poster ?? "", /^\/api\/poster\/m2\?/);
+    await t.api("POST", "/api/admin/tonight", { title: "Typed One" });
+    const pub = await (await fetch(`${t.url}/api/public/state`)).text();
+    assert.ok(!pub.includes("\"itemId\"") && !/https?:\/\//.test(pub) && !/api_?key/i.test(pub), "titles and signed poster paths only");
+    assert.deepEqual((JSON.parse(pub) as PublicState).tonight.map((x) => x.title), ["Plain Movie", "Typed One"]);
+  });
+
   test("refused: no name, no movies, a movie with no name, a collection", async () => {
     await connect(t, jf);
     assert.equal((await saveSet("  ", [{ title: "X" }])).status, 400);

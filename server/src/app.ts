@@ -517,11 +517,18 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     "/tonight",
     safe(async (req, res) => {
       const b = (req.body ?? {}) as Record<string, unknown>;
-      const title = str(b.title, 120);
-      if (!title) throw new BadRequest("Type the movie's name.");
       if (store.settings.tonight.length >= 30) throw new BadRequest("The list is full: remove one first.");
       const when = str(b.when, 60);
-      store.settings.tonight.push({ id: randomUUID(), title, ...(when ? { when } : {}), onNow: b.onNow === true });
+      // From the library: its title, year and poster (signed path). No id is kept: the list is public.
+      let found: { title: string; year?: number; poster?: string } | undefined;
+      if (str(b.itemId, 200)) {
+        needReady();
+        const it = await source().item(str(b.itemId, 200));
+        found = { title: it.title.slice(0, 120), ...(it.year ? { year: it.year } : {}), ...(it.poster ? { poster: it.poster } : {}) };
+      }
+      const title = found?.title ?? str(b.title, 120);
+      if (!title) throw new BadRequest("Type the movie's name.");
+      store.settings.tonight.push({ id: randomUUID(), title, ...(found?.year ? { year: found.year } : {}), ...(found?.poster ? { poster: found.poster } : {}), ...(when ? { when } : {}), onNow: b.onNow === true });
       await tonightDone(res);
     }),
   );
