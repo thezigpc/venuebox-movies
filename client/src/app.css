@@ -1171,6 +1171,7 @@
 .tv-options.n7 .tv-option-title,
 .tv-options.n8 .tv-option-title {
   font-size: 2.4vh;
+  display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1275,6 +1276,12 @@
   font-size: 3vh;
   font-weight: 700;
   line-height: 1.15;
+  /* A long title (The Lord of the Rings: …) keeps to two lines, so the votes stay in the card. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 .tv-option-meta {
   font-size: 2.2vh;

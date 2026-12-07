@@ -830,7 +830,7 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
                     <>
                       <span className="muted small">{setSummary(o.items)}</span>
                       <span className="muted small">{setTitles(o.items)}</span>
-                      {(o.playableCount ?? 0) < o.items.length && <span className="muted small">{o.playableCount ? `${o.playableCount} of ${o.items.length} on the media server` : "Typed in: staff put it on"}</span>}
+                      {(o.playableCount ?? 0) < o.items.length && <span className="muted small">{o.playableCount ? `${o.playableCount} of ${o.items.length} on the media server` : o.items.some((i) => i.tmdbId) ? "Not in the library: staff put it on" : "Typed in: staff put it on"}</span>}
                     </>
                   ) : (
                     <>

@@ -27,7 +27,8 @@ doubletake or screen capture for movies.
 - `shared/src`:
   - `url.ts`: normalise the server address;
   - `profiles.ts`: TV profiles as data, `canDirectPlay`, bitrate caps;
-  - `redact.ts`; `types.ts`.
+  - `redact.ts`; `types.ts`;
+  - `watch.ts`: `WatchInfo` (where to watch: names only, never links), `watchLine`, `WATCH_CREDIT`.
 - `server/src/sources/types.ts`: the `MediaSource` interface.
   - `jellyfin.ts`: device profile → PlaybackInfo → a direct link or HLS; reporting.
   - `plex.ts`: stub, with notes for building it.
@@ -51,6 +52,14 @@ doubletake or screen capture for movies.
 - `server/src/sceneActions.ts`: box scene steps. `x-vote-open { displayId, movies, sets, minutes,
   autoPlay }`: staff's lined-up options, then `sets` saved sets at random, topped up with
   `source.randomMovies` (movies only, unwatched first) to `movies`; saved sets need no server; refuses while a vote is open or a winner waits; answers within 3.5 s.
+- `server/src/catalog.ts` (0.11.0): `TmdbCatalog` (search, movie, test, poster), the venue's own TMDB key
+  (v3 `api_key` or v4 Bearer "eyJ…") in `secrets.tmdb` only, never sent to a page (`CatalogStatus.keySet`).
+  - `settings.catalog { scope: library|both, region }`; routes `GET /catalog/search` (hides movies the library
+    has, `sameMovie`), `PUT /catalog` (key tested on /configuration), `DELETE /catalog/key`.
+  - `{ tmdbId }` in `/vote/options`, set items and `/tonight`: a manual (never playing) movie carrying
+    `watch`. Catalog posters are signed `tmdb:/file.jpg` ids through the app. Tests: fake TMDB via the
+    `tmdb` app option (`server/test/catalog.test.ts`).
+  - The user's rule: anything found outside the library also says where it can be played.
 - Client (routes: player `/` guests, table `/tv` the TV screen, host `/staff`, admin `/admin`):
   - `pages/GuestPage.tsx`: public; what's on, tonight's list, the vote (`/api/public/*`);
   - `pages/StaffPage.tsx`: `useLayout` picks phone (mini bar + full remote), portrait (dock)
