@@ -8,8 +8,9 @@ import path from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { BarGames } from "@bargames/sdk/server";
 import { adminRouter, createAdminAuth, createJsonStore, serveSpa, type AdminAuth } from "@bargames/gamekit/server";
-import { canDirectPlay, DEFAULT_NAME, isProfileId, normaliseServerUrl, type AdminState, type CertOffer, type ServerStatus, type PublicState, type SetItem, type StaffState, type TestResult, type TrackChoice, type TvBoard } from "@movies/shared";
+import { canDirectPlay, DEFAULT_NAME, isProfileId, normaliseServerUrl, type AdminState, type CatalogMovie, type CatalogSearch, type CatalogStatus, type CertOffer, type ServerStatus, type PublicState, type SetItem, type StaffState, type TestResult, type TrackChoice, type TvBoard } from "@movies/shared";
 import { venueName } from "./bargames.js";
+import { CatalogError, sameMovie, TmdbCatalog } from "./catalog.js";
 import { VERSION } from "./config.js";
 import type { VenueOpenState } from "@bargames/sdk";
 import { cleanCloseStop, Closing } from "./closing.js";
@@ -23,7 +24,7 @@ import { PlayError, Player } from "./player.js";
 import { checkPosterSig, PosterCache, posterPath, POSTER_WIDTHS } from "./posters.js";
 import { JellyfinSource } from "./sources/jellyfin.js";
 import { SourceError, type MediaSource } from "./sources/types.js";
-import { Store } from "./store.js";
+import { cleanCatalog, Store } from "./store.js";
 import { MAX_SET_ITEMS, Vote, VoteError } from "./vote.js";
 import { createBoxVideo, createFakeVideo, type VideoOut } from "./video.js";
 
@@ -49,6 +50,8 @@ export interface AppOptions {
   venueOpen?: () => Promise<VenueOpenState>;
   /** Tests: how long a TV may say "playing" with no place in the movie. */
   noPictureMs?: number;
+  /** Tests: a fake TMDB (its fetch and base addresses). */
+  tmdb?: { fetch: typeof fetch; base: string; imageBase: string };
 }
 
 export interface MoviesApp {
@@ -113,6 +116,16 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     posterPath: (id) => posterPath(store.secrets.posterKey, id),
   });
   const source = (): MediaSource => jellyfin;
+  // The movie catalog beyond the library (TMDB), with the venue's own key.
+  const catalog = new TmdbCatalog({
+    key: () => store.secrets.tmdb?.key ?? null,
+    region: () => store.settings.catalog.region,
+    posterPath: (file) => posterPath(store.secrets.posterKey, `tmdb:${file}`),
+    now: o.now,
+    ...(o.tmdb ?? {}),
+  });
+  /** The catalog's last error, shown in settings until a search or a key works. */
+  let catalogProblem: string | null = null;
   /** Something the server said that staff should see (signed out, unreachable). */
   let problem: string | null = null;
   const ready = () => !!store.settings.serverUrl && !!store.secrets.jellyfin;
@@ -195,7 +208,22 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       vote: vote.staffView(),
       tonight: store.settings.tonight,
       sets: store.settings.sets,
+      catalog: catalogStatus(),
     };
+  }
+
+  function catalogStatus(): CatalogStatus {
+    const c = store.settings.catalog;
+    const keySet = !!store.secrets.tmdb;
+    return { provider: "tmdb", keySet, scope: c.scope, region: c.region, on: keySet && c.scope === "both", ...(catalogProblem ? { problem: catalogProblem } : {}) };
+  }
+
+  /** A catalog movie by its TMDB id, for the vote, a set or tonight's list. */
+  async function catalogMovie(raw: unknown): Promise<CatalogMovie> {
+    if (!store.secrets.tmdb) throw new BadRequest("Add a TMDB key in settings first.");
+    const id = Number(raw);
+    if (!Number.isInteger(id) || id <= 0) throw new BadRequest("That isn't a TMDB movie.");
+    return catalog.movie(id);
   }
 
   /** What guests may see: titles and progress on the TVs, and the vote. Never a link. */
@@ -281,7 +309,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       const key = `${id}|${w}`;
       let img = posters.get(key);
       if (!img) {
-        const got = ready() ? await source().poster(id, w).catch(() => null) : null;
+        const got = id.startsWith("tmdb:") ? (store.secrets.tmdb ? await catalog.poster(id.slice(5), w) : null) : ready() ? await source().poster(id, w).catch(() => null) : null;
         if (!got) return void res.status(404).end();
         img = got;
         posters.set(key, img);
@@ -436,7 +464,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   admin.post(
     "/vote/options",
     safe(async (req, res) => {
-      const b = (req.body ?? {}) as { itemId?: unknown; title?: unknown; setId?: unknown; set?: unknown };
+      const b = (req.body ?? {}) as { itemId?: unknown; title?: unknown; setId?: unknown; set?: unknown; tmdbId?: unknown };
       const itemId = str(b.itemId, 200);
       if (str(b.setId, 200)) {
         const saved = store.settings.sets.find((x) => x.id === str(b.setId, 200));
@@ -448,6 +476,9 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       } else if (itemId) {
         needReady();
         vote.add(await source().item(itemId));
+      } else if (b.tmdbId != null) {
+        const m = await catalogMovie(b.tmdbId);
+        vote.addManual(m.title, { ...(m.year ? { year: m.year } : {}), ...(m.runtimeSec ? { runtimeSec: m.runtimeSec } : {}), ...(m.poster ? { poster: m.poster } : {}), ...(m.watch ? { watch: m.watch } : {}) });
       } else if (str(b.title, 200)) vote.addManual(str(b.title, 200));
       else throw new BadRequest("Pick a movie, or type its name.");
       voteDone(res);
@@ -456,7 +487,8 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
 
   /**
    * A set's movies as staff sent them: { itemId } from the media server (looked up for the
-   * title, year, runtime and poster) or { title } typed in. Order is kept.
+   * title, year, runtime and poster), { tmdbId } from the movie catalog (named, with where it
+   * can be played; it doesn't play from here) or { title } typed in. Order is kept.
    */
   async function setItems(raw: unknown): Promise<SetItem[]> {
     if (!Array.isArray(raw) || raw.length === 0) throw new BadRequest("Add a movie to the set first.");
@@ -470,6 +502,10 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
           const it = await source().item(id);
           if (it.kind !== "movie" && it.kind !== "episode") throw new BadRequest(`"${it.title}" isn't a movie: add the movies in it one by one.`);
           return { itemId: it.id, title: it.title, ...(it.year ? { year: it.year } : {}), ...(it.runtimeSec ? { runtimeSec: it.runtimeSec } : {}), ...(it.poster ? { poster: it.poster } : {}) };
+        }
+        if (r.tmdbId != null) {
+          const m = await catalogMovie(r.tmdbId);
+          return { itemId: `manual-${randomUUID()}`, title: m.title, manual: true, tmdbId: m.tmdbId, ...(m.year ? { year: m.year } : {}), ...(m.runtimeSec ? { runtimeSec: m.runtimeSec } : {}), ...(m.poster ? { poster: m.poster } : {}), ...(m.watch ? { watch: m.watch } : {}) };
         }
         const title = str(r.title, 120);
         if (!title) throw new BadRequest("Each movie in a set needs a name.");
@@ -520,15 +556,18 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       if (store.settings.tonight.length >= 30) throw new BadRequest("The list is full: remove one first.");
       const when = str(b.when, 60);
       // From the library: its title, year and poster (signed path). No id is kept: the list is public.
-      let found: { title: string; year?: number; poster?: string } | undefined;
+      let found: { title: string; year?: number; poster?: string; watch?: CatalogMovie["watch"] } | undefined;
       if (str(b.itemId, 200)) {
         needReady();
         const it = await source().item(str(b.itemId, 200));
         found = { title: it.title.slice(0, 120), ...(it.year ? { year: it.year } : {}), ...(it.poster ? { poster: it.poster } : {}) };
+      } else if (b.tmdbId != null) {
+        const m = await catalogMovie(b.tmdbId);
+        found = { title: m.title, ...(m.year ? { year: m.year } : {}), ...(m.poster ? { poster: m.poster } : {}), ...(m.watch ? { watch: m.watch } : {}) };
       }
       const title = found?.title ?? str(b.title, 120);
       if (!title) throw new BadRequest("Type the movie's name.");
-      store.settings.tonight.push({ id: randomUUID(), title, ...(found?.year ? { year: found.year } : {}), ...(found?.poster ? { poster: found.poster } : {}), ...(when ? { when } : {}), onNow: b.onNow === true });
+      store.settings.tonight.push({ id: randomUUID(), title, ...(found?.year ? { year: found.year } : {}), ...(found?.poster ? { poster: found.poster } : {}), ...(found?.watch ? { watch: found.watch } : {}), ...(when ? { when } : {}), onNow: b.onNow === true });
       await tonightDone(res);
     }),
   );
@@ -609,6 +648,66 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       if (!isQuality(q)) throw new BadRequest("Pick a quality.");
       await player.setQuality(String(req.params.id), q);
       res.json({ ok: true, value: player.nowPlaying(String(req.params.id)) });
+    }),
+  );
+
+  // ---- the movie catalog (TMDB): search beyond the library, and where to watch
+  admin.get(
+    "/catalog/search",
+    safe(async (req, res) => {
+      const q = str(req.query.q, 100);
+      const out: CatalogSearch = { catalog: [] };
+      if (q && catalogStatus().on) {
+        try {
+          const [hits, lib] = await Promise.all([catalog.search(q), ready() ? source().search(q).catch(() => []) : Promise.resolve([])]);
+          // A movie the library has shows as the library's (it plays); not twice.
+          const have = lib.filter((c) => c.kind === "movie");
+          out.catalog = hits.filter((m) => !have.some((c) => sameMovie(c, m)));
+          catalogProblem = null;
+        } catch (err) {
+          if (!(err instanceof CatalogError)) throw err;
+          out.problem = err.message;
+          if (err.status !== 404 && err.status !== 503) catalogProblem = err.message;
+        }
+      }
+      res.json({ ok: true, value: out });
+    }),
+  );
+  /** Key (tested before it's kept), search scope and where-to-watch country. */
+  admin.put(
+    "/catalog",
+    safe(async (req, res) => {
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      if (typeof b.key === "string" && b.key.trim()) {
+        const key = b.key.trim().slice(0, 1000);
+        if (!/^[\w.-]+$/.test(key)) throw new BadRequest("That doesn't look like a TMDB key.");
+        await catalog.test(key);
+        store.secrets.tmdb = { key };
+        await store.saveSecrets();
+        catalog.clear();
+        catalogProblem = null;
+        log.info("settings", "TMDB key saved", { kind: key.startsWith("eyJ") ? "read token" : "api key" });
+      }
+      if (b.scope !== undefined || b.region !== undefined) {
+        const region = typeof b.region === "string" ? b.region.trim().toUpperCase() : store.settings.catalog.region;
+        if (b.region !== undefined && !/^[A-Z]{2}$/.test(region)) throw new BadRequest("Country: two letters, like US or CA.");
+        const next = cleanCatalog({ scope: b.scope ?? store.settings.catalog.scope, region });
+        if (next.region !== store.settings.catalog.region) catalog.clear();
+        store.settings.catalog = next;
+        await store.saveSettings();
+      }
+      res.json({ ok: true, value: catalogStatus() });
+    }),
+  );
+  admin.delete(
+    "/catalog/key",
+    safe(async (_req, res) => {
+      store.secrets.tmdb = null;
+      await store.saveSecrets();
+      catalog.clear();
+      catalogProblem = null;
+      log.info("settings", "TMDB key removed");
+      res.json({ ok: true, value: catalogStatus() });
     }),
   );
 
@@ -765,7 +864,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       noteProblem(err);
       return void res.status(err.status).json({ ok: false, error: err.message });
     }
-    if (err instanceof PlayError || err instanceof BadRequest || err instanceof VoteError) return void res.status(err.status).json({ ok: false, error: err.message });
+    if (err instanceof PlayError || err instanceof BadRequest || err instanceof VoteError || err instanceof CatalogError) return void res.status(err.status).json({ ok: false, error: err.message });
     const status = (err as { status?: number }).status ?? (err as { statusCode?: number }).statusCode ?? 500;
     if (status >= 500) log.error("http", "request failed", { err: String(err) });
     if (!res.headersSent) res.status(status).json({ ok: false, error: status === 404 ? "Not found." : status < 500 ? "Bad request." : "Something went wrong." });

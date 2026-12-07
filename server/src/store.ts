@@ -3,7 +3,7 @@
 // the repo, the image, bargames.json or the environment.
 //   settings.json  name, the server address, the pinned certificate, per-TV settings
 //   secrets.json   the media server's access token (never the password), our device id,
-//                  the poster-link key (0600)
+//                  the poster-link key, the venue's TMDB key (0600)
 
 import { chmod } from "node:fs/promises";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -37,6 +37,20 @@ export interface Settings {
   closeStop: CloseStop;
   /** Sets of movies staff saved for another night's vote. */
   sets: SavedSet[];
+  /** The movie catalog (TMDB): search only the library, or the catalog too; where-to-watch country. */
+  catalog: CatalogSettings;
+}
+
+export interface CatalogSettings {
+  scope: "library" | "both";
+  region: string;
+}
+
+export const DEFAULT_CATALOG: CatalogSettings = { scope: "both", region: "US" };
+
+export function cleanCatalog(v: unknown): CatalogSettings {
+  const o = isObj(v) ? v : {};
+  return { scope: o.scope === "library" ? "library" : "both", region: typeof o.region === "string" && /^[A-Z]{2}$/.test(o.region) ? o.region : DEFAULT_CATALOG.region };
 }
 
 export interface Secrets {
@@ -50,6 +64,8 @@ export interface Secrets {
     /** The server's own id: the sign-in survives an address change to the same server. */
     serverId: string;
   } | null;
+  /** The venue's own TMDB key (v3 API key or v4 read token). Never sent to a page. */
+  tmdb: { key: string } | null;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -65,8 +81,8 @@ export function cleanSets(v: unknown): SavedSet[] {
 
 export class Store {
   readonly json: JsonStore;
-  settings: Settings = { name: "", source: "jellyfin", serverUrl: null, pin: null, serverName: "", serverVersion: "", tvs: {}, tonight: [], closeStop: { ...DEFAULT_CLOSE_STOP }, sets: [] };
-  secrets: Secrets = { deviceId: "", posterKey: "", jellyfin: null };
+  settings: Settings = { name: "", source: "jellyfin", serverUrl: null, pin: null, serverName: "", serverVersion: "", tvs: {}, tonight: [], closeStop: { ...DEFAULT_CLOSE_STOP }, sets: [], catalog: { ...DEFAULT_CATALOG } };
+  secrets: Secrets = { deviceId: "", posterKey: "", jellyfin: null, tmdb: null };
 
   constructor(readonly dir: string) {
     this.json = createJsonStore(dir);
@@ -75,11 +91,11 @@ export class Store {
   async init(): Promise<void> {
     const s = await this.json.read<Settings>("settings.json", isObj as unknown as (v: unknown) => v is Settings);
     if (s) {
-      this.settings = { ...this.settings, ...s, tvs: isObj(s.tvs) ? (s.tvs as Settings["tvs"]) : {}, tonight: Array.isArray(s.tonight) ? s.tonight.filter((e) => isObj(e) && typeof e.id === "string" && typeof e.title === "string") : [], closeStop: cleanCloseStop(s.closeStop), sets: cleanSets(s.sets) };
+      this.settings = { ...this.settings, ...s, tvs: isObj(s.tvs) ? (s.tvs as Settings["tvs"]) : {}, tonight: Array.isArray(s.tonight) ? s.tonight.filter((e) => isObj(e) && typeof e.id === "string" && typeof e.title === "string") : [], closeStop: cleanCloseStop(s.closeStop), sets: cleanSets(s.sets), catalog: cleanCatalog(s.catalog) };
       for (const t of Object.values(this.settings.tvs)) if (t.profile && !isProfileId(t.profile)) delete t.profile;
     }
     const sec = await this.json.read<Secrets>("secrets.json", isObj as unknown as (v: unknown) => v is Secrets);
-    if (sec) this.secrets = { ...this.secrets, ...sec };
+    if (sec) this.secrets = { ...this.secrets, ...sec, tmdb: isObj(sec.tmdb) && typeof sec.tmdb.key === "string" && sec.tmdb.key ? { key: sec.tmdb.key } : null };
     let changed = false;
     if (!this.secrets.deviceId) (this.secrets.deviceId = `venuebox-movies-${randomUUID()}`), (changed = true);
     if (!this.secrets.posterKey) (this.secrets.posterKey = randomBytes(32).toString("hex")), (changed = true);

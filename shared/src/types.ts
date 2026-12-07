@@ -1,6 +1,7 @@
 // What the server and the two pages (staff picker, settings) say to each other.
 
 import type { TvProfileId } from "./profiles.js";
+import type { WatchInfo } from "./watch.js";
 
 export const DEFAULT_NAME = "Movies";
 
@@ -202,6 +203,8 @@ export interface TonightEntry {
   /** Found in the library (not typed): its year and signed poster path. */
   year?: number;
   poster?: string;
+  /** Found in the movie catalog (TMDB): where it can be played. */
+  watch?: WatchInfo;
 }
 
 /** One movie in a set: from the media server (itemId) or typed in by staff (manual). */
@@ -212,6 +215,9 @@ export interface SetItem {
   year?: number;
   runtimeSec?: number;
   poster?: string;
+  /** From the movie catalog (manual, not in the library): its TMDB id, and where it can be played. */
+  tmdbId?: number;
+  watch?: WatchInfo;
 }
 
 /** A set staff saved for another night: a name and its movies, in the order they play. */
@@ -240,6 +246,44 @@ export interface VoteOption {
   items?: SetItem[];
   /** A set: how many of its movies are on the media server (they are the ones that play). */
   playableCount?: number;
+  /** A single movie from the movie catalog (manual): where it can be played. */
+  watch?: WatchInfo;
+}
+
+/**
+ * A movie from the movie catalog (TMDB), outside the venue's library. It can go in the vote,
+ * a set or tonight's list as a named movie (it doesn't play from here); `watch` says where it
+ * can be played. `poster` is a signed path on this app, like the library's.
+ */
+export interface CatalogMovie {
+  tmdbId: number;
+  title: string;
+  year?: number;
+  runtimeSec?: number;
+  overview?: string;
+  poster?: string;
+  watch?: WatchInfo;
+}
+
+/** A catalog search: its movies that aren't in the library (those show as library results). */
+export interface CatalogSearch {
+  catalog: CatalogMovie[];
+  /** Why the catalog couldn't be searched just now ("TMDB refused the key."). */
+  problem?: string;
+}
+
+/** The movie catalog's settings as the pages see them. The key itself never leaves the server. */
+export interface CatalogStatus {
+  provider: "tmdb";
+  /** A key is saved. */
+  keySet: boolean;
+  /** "library": search only the media server; "both": the catalog too (needs a key). */
+  scope: "library" | "both";
+  /** Country for where-to-watch (ISO 3166-1, "US"). */
+  region: string;
+  /** Staff search reaches the catalog. */
+  on: boolean;
+  problem?: string;
 }
 
 /** The vote as guests see it. */
@@ -310,6 +354,8 @@ export interface StaffState {
   tonight: TonightEntry[];
   /** Sets staff saved for another night. */
   sets: SavedSet[];
+  /** The movie catalog (TMDB) beyond the library. */
+  catalog: CatalogStatus;
 }
 
 export interface AdminState extends StaffState {

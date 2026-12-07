@@ -72,14 +72,18 @@ export class Vote {
     this.options.push({ itemId: item.id, title: item.title, ...(item.year ? { year: item.year } : {}), ...(item.runtimeSec ? { runtimeSec: item.runtimeSec } : {}), ...(item.poster ? { poster: item.poster } : {}) });
   }
 
-  /** A movie staff typed in (no media server): guests can vote for it, staff put it on. */
-  addManual(title: string): void {
+  /**
+   * A movie staff typed in, or found in the movie catalog (not in the library): guests can
+   * vote for it, staff put it on. A catalog movie brings its year, runtime, poster and where
+   * it can be played.
+   */
+  addManual(title: string, extra: Pick<VoteOption, "year" | "runtimeSec" | "poster" | "watch"> = {}): void {
     if (this.open) throw new VoteError("The vote is open: close it before changing the movies.");
     const t = title.trim().slice(0, 120);
     if (!t) throw new VoteError("Type the movie's name.", 400);
     if (this.options.some((o) => !o.items && o.title.toLowerCase() === t.toLowerCase())) return;
     if (this.options.length >= MAX_OPTIONS) throw new VoteError(`A vote takes up to ${MAX_OPTIONS} movies.`, 400);
-    this.options.push({ itemId: `manual-${randomUUID()}`, title: t, manual: true });
+    this.options.push({ itemId: `manual-${randomUUID()}`, title: t, manual: true, ...(extra.year ? { year: extra.year } : {}), ...(extra.runtimeSec ? { runtimeSec: extra.runtimeSec } : {}), ...(extra.poster ? { poster: extra.poster } : {}), ...(extra.watch ? { watch: extra.watch } : {}) });
   }
 
   /**
@@ -95,7 +99,7 @@ export class Vote {
     if (items.length > MAX_SET_ITEMS) throw new VoteError(`A set takes up to ${MAX_SET_ITEMS} movies.`, 400);
     const at = this.options.findIndex((o) => o.items && o.title.toLowerCase() === n.toLowerCase());
     if (at < 0 && this.options.length >= MAX_OPTIONS) throw new VoteError(`A vote takes up to ${MAX_OPTIONS} options.`, 400);
-    const clean = items.map((i) => ({ itemId: i.itemId, title: i.title.slice(0, 120), ...(i.manual ? { manual: true } : {}), ...(i.year ? { year: i.year } : {}), ...(i.runtimeSec ? { runtimeSec: i.runtimeSec } : {}), ...(i.poster ? { poster: i.poster } : {}) }));
+    const clean = items.map((i) => ({ itemId: i.itemId, title: i.title.slice(0, 120), ...(i.manual ? { manual: true } : {}), ...(i.year ? { year: i.year } : {}), ...(i.runtimeSec ? { runtimeSec: i.runtimeSec } : {}), ...(i.poster ? { poster: i.poster } : {}), ...(i.manual && i.tmdbId ? { tmdbId: i.tmdbId } : {}), ...(i.manual && i.watch ? { watch: i.watch } : {}) }));
     const playable = clean.filter((i) => !i.manual).length;
     const runtime = clean.reduce((t, i) => t + (i.runtimeSec ?? 0), 0);
     const poster = clean.find((i) => i.poster)?.poster;
