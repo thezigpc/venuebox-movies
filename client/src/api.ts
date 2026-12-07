@@ -2,7 +2,7 @@
 // to the media server: posters and everything else come through this app.
 
 import { bgUrl } from "@bargames/sdk/client";
-import type { AdminState, Card, ItemDetail, Library, NowPlaying, Page, PublicState, Quality, SavedSet, ServerStatus, StaffState, TestResult, TonightEntry, TrackChoice, TvBoard, VoteCloses, VoteStaff } from "@movies/shared";
+import type { AdminState, Card, CatalogSearch, CatalogStatus, ItemDetail, Library, NowPlaying, Page, PublicState, Quality, SavedSet, ServerStatus, StaffState, TestResult, TonightEntry, TrackChoice, TvBoard, VoteCloses, VoteStaff } from "@movies/shared";
 
 const TOKEN_KEY = "movies.adminToken";
 
@@ -62,8 +62,8 @@ export interface AuthStatus {
 
 export type ItemWithFit = ItemDetail & { fit: Record<string, { direct: boolean; reasons: string[] }> };
 export type ControlAction = "pause" | "resume" | "stop" | "forward" | "back";
-/** A set's movies as the server takes them: from the media server, or typed in. */
-export type SetItemRef = { itemId: string } | { title: string };
+/** A set's movies as the server takes them: from the media server, the movie catalog (TMDB), or typed in. */
+export type SetItemRef = { itemId: string } | { tmdbId: number } | { title: string };
 
 export const api = {
   status: () => request<AuthStatus>("GET", "/api/admin/status"),
@@ -92,7 +92,7 @@ export const api = {
   publicVote: (voter: string, itemId: string) => v(request<{ value: PublicState }>("POST", "/api/public/vote", { voter, itemId })),
 
   // The guest vote and tonight's list (staff).
-  voteAdd: (o: { itemId: string } | { title: string } | { set: { name: string; items: SetItemRef[] } } | { setId: string }) => v(request<{ value: VoteStaff }>("POST", "/api/admin/vote/options", o)),
+  voteAdd: (o: { itemId: string } | { tmdbId: number } | { title: string } | { set: { name: string; items: SetItemRef[] } } | { setId: string }) => v(request<{ value: VoteStaff }>("POST", "/api/admin/vote/options", o)),
   voteRemove: (itemId: string) => v(request<{ value: VoteStaff }>("DELETE", `/api/admin/vote/options/${encodeURIComponent(itemId)}`)),
   voteOpen: (o: { displayId?: string; closes: VoteCloses; minutes?: number; autoPlay: boolean }) => v(request<{ value: VoteStaff }>("POST", "/api/admin/vote/open", o)),
   voteClose: () => v(request<{ value: VoteStaff }>("POST", "/api/admin/vote/close", {})),
@@ -100,7 +100,7 @@ export const api = {
   voteClear: () => v(request<{ value: VoteStaff }>("DELETE", "/api/admin/vote")),
   setSave: (name: string, items: SetItemRef[]) => v(request<{ value: SavedSet[] }>("POST", "/api/admin/sets", { name, items })),
   setRemove: (id: string) => v(request<{ value: SavedSet[] }>("DELETE", `/api/admin/sets/${encodeURIComponent(id)}`)),
-  tonightAdd: (o: { title: string } | { itemId: string }, when: string) => v(request<{ value: TonightEntry[] }>("POST", "/api/admin/tonight", { ...o, when })),
+  tonightAdd: (o: { title: string } | { itemId: string } | { tmdbId: number }, when: string) => v(request<{ value: TonightEntry[] }>("POST", "/api/admin/tonight", { ...o, when })),
   tonightSet: (id: string, patch: Partial<TonightEntry>) => v(request<{ value: TonightEntry[] }>("PUT", `/api/admin/tonight/${encodeURIComponent(id)}`, patch)),
   tonightRemove: (id: string) => v(request<{ value: TonightEntry[] }>("DELETE", `/api/admin/tonight/${encodeURIComponent(id)}`)),
 
@@ -112,6 +112,11 @@ export const api = {
   signOut: () => request("POST", "/api/admin/server/signout", {}),
   saveTv: (id: string, patch: Record<string, unknown>) => request("PUT", `/api/admin/tvs/${encodeURIComponent(id)}`, patch),
   saveSettings: (patch: Record<string, unknown>) => request("PUT", "/api/admin/settings", patch),
+
+  // The movie catalog (TMDB): search beyond the library. The key goes in, never comes back.
+  catalogSearch: (q: string) => v(request<{ value: CatalogSearch }>("GET", `/api/admin/catalog/search?q=${encodeURIComponent(q)}`)),
+  catalogSave: (o: { key?: string; scope?: "library" | "both"; region?: string }) => v(request<{ value: CatalogStatus }>("PUT", "/api/admin/catalog", o)),
+  catalogRemoveKey: () => v(request<{ value: CatalogStatus }>("DELETE", "/api/admin/catalog/key")),
 };
 
 /** A poster path from the server, with the app's path prefix. */

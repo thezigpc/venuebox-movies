@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.0 (2026-12-07)
+- **Search beyond the library with your own TMDB key**, and see where each movie is streaming,
+  free, rentable or for sale in your country (TMDB's data, from JustWatch; credited where it
+  shows).
+- Catalog movies go in the guest vote, sets and tonight's list as named movies: they don't play
+  from here, staff put them on. Guests see where to watch them, on the guest page and the TV
+  screen.
+- Settings: a "Movie search (TMDB)" section for the key (tested before it's kept, never shown
+  again), "Library only" or "Library + catalog", and the country.
+- With the catalog on, staff can search even with no media server set up.
+- TMDB's free key is for personal use; venues need TMDB's commercial terms.
+- Without a key, everything works as before.
+
 ## 0.10.2 (2026-12-05)
 - **Search the library** next to typing a name, in the guest vote and in tonight's list (the set
   builder had it already). In the vote, "Add all" on a collection adds it as one set. Tonight's

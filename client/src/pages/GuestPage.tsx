@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VenueAnnouncement } from "@bargames/gamekit/client";
 import { bgUrl } from "@bargames/sdk/client";
-import { clock, runtime, type PublicState } from "@movies/shared";
+import { clock, runtime, watchLine, type PublicState } from "@movies/shared";
 import { api, img } from "../api";
 import { IconCheck } from "../components/Icons";
 import { setSummary, setTitles } from "../sets";
@@ -132,6 +132,7 @@ export function GuestPage() {
                 <span className="g-row-text">
                   <strong>{e.title}</strong>
                   {e.when && <span className="muted small">{e.when}</span>}
+                  {e.watch && <span className="muted small">{watchLine(e.watch)}</span>}
                 </span>
                 <span className="g-tv">On now</span>
               </div>
@@ -145,6 +146,7 @@ export function GuestPage() {
                 <div key={e.id} className="g-row">
                   <span className="g-row-text">
                     <strong>{e.title}</strong>
+                    {e.watch && <span className="muted small">{watchLine(e.watch)}</span>}
                   </span>
                   {e.when && <span className="muted small">{e.when}</span>}
                 </div>
@@ -172,7 +174,10 @@ export function GuestPage() {
                           <span className="muted small">{setTitles(o.items)}</span>
                         </>
                       ) : (
-                        (o.year || o.runtimeSec) && <span className="muted small">{[o.year, o.runtimeSec ? runtime(o.runtimeSec) : ""].filter(Boolean).join(" · ")}</span>
+                        <>
+                          {(o.year || o.runtimeSec) && <span className="muted small">{[o.year, o.runtimeSec ? runtime(o.runtimeSec) : ""].filter(Boolean).join(" · ")}</span>}
+                          {o.watch && <span className="muted small">{watchLine(o.watch)}</span>}
+                        </>
                       )}
                       <span className="small">{o.votes === 0 ? "No votes yet" : o.votes === 1 ? "1 vote" : `${o.votes} votes`}</span>
                     </span>

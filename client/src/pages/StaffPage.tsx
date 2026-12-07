@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { BoxAdminLink, VenueAnnouncement } from "@bargames/gamekit/client";
 import { bgUrl } from "@bargames/sdk/client";
-import { clock, QUALITIES, runtime, SET_SUGGESTED_MAX, type Card, type FileDetails, type Library, type Quality, type SavedSet, type SetItem, type StaffState, type TvInfo, type VoteCloses, type VoteStaff } from "@movies/shared";
+import { clock, QUALITIES, runtime, SET_SUGGESTED_MAX, WATCH_CREDIT, watchLine, type Card, type CatalogMovie, type CatalogSearch, type FileDetails, type Library, type Quality, type SavedSet, type SetItem, type StaffState, type TvInfo, type VoteCloses, type VoteStaff, type WatchInfo } from "@movies/shared";
 import { api, ApiError, img, type ControlAction, type ItemWithFit } from "../api";
 import { AuthGate, useStaffAuth } from "../components/Auth";
 import { IconBack, IconCheck, IconDown, IconGear, IconPause, IconPlay, IconPlus, IconSearch, IconStop, IconUp, IconVote, IconX } from "../components/Icons";
@@ -432,32 +432,76 @@ const draftKey = () => `d${++draftKeys}`;
 const emptyDraft = (): SetDraft => ({ name: "", items: [] });
 const draftOf = (s: SavedSet): SetDraft => ({ name: s.name, items: s.items.map((i) => ({ ...i, key: draftKey() })), saved: true });
 const fromCard = (c: Card): DraftItem => ({ key: draftKey(), itemId: c.id, title: c.title, ...(c.year ? { year: c.year } : {}), ...(c.runtimeSec ? { runtimeSec: c.runtimeSec } : {}), ...(c.poster ? { poster: c.poster } : {}) });
-const itemWords = (i: SetItem) => (i.manual ? "Typed in: staff put it on" : [i.year, i.runtimeSec ? runtime(i.runtimeSec) : ""].filter(Boolean).join(" · "));
+const fromCatalog = (m: CatalogMovie): DraftItem => {
+  const key = draftKey();
+  return { key, itemId: key, title: m.title, manual: true, tmdbId: m.tmdbId, ...(m.year ? { year: m.year } : {}), ...(m.runtimeSec ? { runtimeSec: m.runtimeSec } : {}), ...(m.poster ? { poster: m.poster } : {}), ...(m.watch ? { watch: m.watch } : {}) };
+};
+const yearAndLength = (i: { year?: number; runtimeSec?: number }) => [i.year, i.runtimeSec ? runtime(i.runtimeSec) : ""].filter(Boolean).join(" · ");
+/** A catalog movie (manual, with where to watch) isn't in the library: staff put it on themselves. */
+const itemWords = (i: { manual?: boolean; year?: number; runtimeSec?: number; watch?: WatchInfo }) =>
+  i.manual ? (i.watch ? [yearAndLength(i), "Not in the library: staff put it on"].filter(Boolean).join(" · ") : "Typed in: staff put it on") : yearAndLength(i);
+/** Where a catalog movie can be played, small and muted (nothing for the library's movies). */
+const WatchNote = ({ watch }: { watch?: WatchInfo }) => (watch ? <span className="muted small">{watchLine(watch)}</span> : null);
+/** The set builder's way to send an item: by TMDB id, typed name, or library id. */
+const itemRef = (i: SetItem) => (i.tmdbId ? { tmdbId: i.tmdbId } : i.manual ? { title: i.title } : { itemId: i.itemId });
 
-/** The media server's movies, episodes and collections, to put in a set. */
 /**
- * Searches the library for movies (and collections: "Add all" adds their movies). Used by the
- * set builder, the vote sheet and tonight's list, next to typing a name.
+ * Searches the library for movies (and collections: "Add all" adds their movies), and with
+ * `catalog` on, the movie catalog (TMDB) too: the movies the library doesn't have, each with
+ * where it can be played. Used by the set builder, the vote sheet and tonight's list, next to
+ * typing a name. `ready`: the media server is set up (without it, only the catalog runs).
  */
-function LibrarySearch({ have, onAdd, notify, placeholder = "Search movies and collections", label = "Search the library", what = "the set" }: { have: Set<string>; onAdd: (cards: Card[], from?: Card) => void; notify: Notify; placeholder?: string; label?: string; what?: string }) {
+function LibrarySearch({
+  have,
+  onAdd,
+  notify,
+  ready = true,
+  catalog = false,
+  onAddCatalog,
+  hasCatalog,
+  placeholder = "Search movies and collections",
+  label = "Search the library",
+  what = "the set",
+}: {
+  have: Set<string>;
+  onAdd: (cards: Card[], from?: Card) => void;
+  notify: Notify;
+  ready?: boolean;
+  catalog?: boolean;
+  onAddCatalog?: (m: CatalogMovie) => void;
+  hasCatalog?: (m: CatalogMovie) => boolean;
+  placeholder?: string;
+  label?: string;
+  what?: string;
+}) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Card[] | null>(null);
+  const [found, setFound] = useState<CatalogSearch | null>(null);
   const [adding, setAdding] = useState("");
+  const withCatalog = catalog && !!onAddCatalog;
   useEffect(() => {
-    if (q.trim().length < 2) return void setResults(null);
+    if (!ready) setResults(null);
+    if (!withCatalog) setFound(null);
+    if (q.trim().length < 2) return void (setResults(null), setFound(null));
     // An answer to an older search is dropped.
     let live = true;
     const t = window.setTimeout(() => {
-      api.search(q).then(
-        (found) => live && setResults(found.filter((c) => c.kind === "movie" || c.kind === "episode" || c.kind === "collection")),
-        (err: Error) => live && notify(err.message, true),
-      );
+      if (ready)
+        api.search(q).then(
+          (cards) => live && setResults(cards.filter((c) => c.kind === "movie" || c.kind === "episode" || c.kind === "collection")),
+          (err: Error) => live && notify(err.message, true),
+        );
+      if (withCatalog)
+        api.catalogSearch(q).then(
+          (c) => live && setFound(c),
+          (err: Error) => live && setFound({ catalog: [], problem: err.message }),
+        );
     }, 300);
     return () => {
       live = false;
       window.clearTimeout(t);
     };
-  }, [q, notify]);
+  }, [q, notify, ready, withCatalog]);
 
   const addAll = async (c: Card) => {
     setAdding(c.id);
@@ -472,16 +516,22 @@ function LibrarySearch({ have, onAdd, notify, placeholder = "Search movies and c
     }
   };
 
+  const lib = ready ? results : [];
+  const cat = withCatalog ? found : { catalog: [] };
+  // "Nothing found" only once every search that runs has answered.
+  const answered = !!lib && !!cat;
+  const nothing = answered && !lib.length && !cat.catalog.length && !cat.problem;
+
   return (
     <>
       <label className="mv-search">
         <IconSearch size={18} />
-        <input type="search" placeholder={placeholder} aria-label={label} value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" />
+        <input type="search" placeholder={withCatalog ? "Search movies" : placeholder} aria-label={label} value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" />
       </label>
-      {results && (
+      {(results || found) && (
         <div className="mv-results">
-          {!results.length && <p className="muted">Nothing found for “{q}”.</p>}
-          {results.map((c) => {
+          {nothing && <p className="muted">Nothing found for “{q}”.</p>}
+          {lib?.map((c) => {
             const added = have.has(c.id);
             return (
               <div key={c.id} className="mv-listrow">
@@ -502,6 +552,31 @@ function LibrarySearch({ have, onAdd, notify, placeholder = "Search movies and c
               </div>
             );
           })}
+          {withCatalog && found && found.catalog.length > 0 && (
+            <>
+              <h4 className="mv-h">Not in your library</h4>
+              {found.catalog.map((m) => {
+                const added = hasCatalog?.(m) ?? false;
+                return (
+                  <div key={`tmdb-${m.tmdbId}`} className="mv-listrow">
+                    {m.poster ? <img className="mv-listrow-poster" src={img(m.poster)} alt="" loading="lazy" /> : <span className="mv-listrow-poster blank">{m.title.slice(0, 1)}</span>}
+                    <span className="mv-listrow-text">
+                      <strong>
+                        {m.title}
+                        {m.year ? ` (${m.year})` : ""}
+                      </strong>
+                      <span className="muted small">{watchLine(m.watch) ?? "Where to watch: unknown"}</span>
+                    </span>
+                    <button disabled={added} onClick={() => onAddCatalog!(m)} aria-label={added ? `${m.title} is in ${what}` : `Add ${m.title} to ${what}`}>
+                      {added ? "Added" : "Add"}
+                    </button>
+                  </div>
+                );
+              })}
+            </>
+          )}
+          {withCatalog && found?.problem && <p className="muted small">{found.problem}</p>}
+          {withCatalog && found && found.catalog.length > 0 && <p className="muted small">{WATCH_CREDIT}</p>}
         </div>
       )}
     </>
@@ -509,7 +584,7 @@ function LibrarySearch({ have, onAdd, notify, placeholder = "Search movies and c
 }
 
 /** Builds a set: a name and movies in the order they play, then puts it in the vote. */
-function SetBuilder({ draft, onChange, onDone, ready, r, notify }: { draft: SetDraft; onChange: (fn: (d: SetDraft) => SetDraft) => void; onDone: () => void; ready: boolean; r: ReturnType<typeof useRemote>; notify: Notify }) {
+function SetBuilder({ draft, onChange, onDone, ready, catalog, r, notify }: { draft: SetDraft; onChange: (fn: (d: SetDraft) => SetDraft) => void; onDone: () => void; ready: boolean; catalog: boolean; r: ReturnType<typeof useRemote>; notify: Notify }) {
   const [typed, setTyped] = useState("");
   const [save, setSave] = useState(true);
   const items = draft.items;
@@ -523,6 +598,7 @@ function SetBuilder({ draft, onChange, onDone, ready, r, notify }: { draft: SetD
     const fresh = cards.filter((c) => !have.has(c.id)).map(fromCard);
     setItems((cur) => [...cur, ...fresh.filter((f) => !cur.some((i) => i.itemId === f.itemId))]);
   };
+  const addCatalog = (m: CatalogMovie) => setItems((cur) => (cur.some((i) => i.tmdbId === m.tmdbId) ? cur : [...cur, fromCatalog(m)]));
   const addTyped = (e: FormEvent) => {
     e.preventDefault();
     const title = typed.trim();
@@ -540,7 +616,7 @@ function SetBuilder({ draft, onChange, onDone, ready, r, notify }: { draft: SetD
     });
   const add = () =>
     void r.run(async () => {
-      const refs = items.map((i) => (i.manual ? { title: i.title } : { itemId: i.itemId }));
+      const refs = items.map(itemRef);
       if (save) await api.setSave(name, refs);
       await api.voteAdd({ set: { name, items: refs } });
       notify(`${name} is in the guest vote.`);
@@ -555,7 +631,9 @@ function SetBuilder({ draft, onChange, onDone, ready, r, notify }: { draft: SetD
       {draft.saved && <p className="muted small">Saving under the same name replaces the saved set.</p>}
 
       <h3 className="mv-h">Add movies</h3>
-      {ready && <LibrarySearch have={new Set(items.map((i) => i.itemId))} onAdd={(cards) => addCards(cards)} notify={notify} />}
+      {(ready || catalog) && (
+        <LibrarySearch have={new Set(items.map((i) => i.itemId))} onAdd={(cards) => addCards(cards)} notify={notify} ready={ready} catalog={catalog} onAddCatalog={addCatalog} hasCatalog={(m) => items.some((i) => i.tmdbId === m.tmdbId)} />
+      )}
       <form className="mv-addrow" onSubmit={addTyped}>
         <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Type a movie's name" aria-label="A movie to add to the set" maxLength={120} />
         <button disabled={!typed.trim()}>
@@ -573,6 +651,7 @@ function SetBuilder({ draft, onChange, onDone, ready, r, notify }: { draft: SetD
               {at + 1}. {i.title}
             </strong>
             <span className="muted small">{itemWords(i)}</span>
+            <WatchNote watch={i.watch} />
           </span>
           <span className="mv-rowbtns">
             <button className="mv-icon" disabled={at === 0} onClick={() => move(at, -1)} aria-label={`Move ${i.title} up`}>
@@ -666,7 +745,7 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
           <button className="sheet-close" onClick={onClose} aria-label="Close">
             <IconX />
           </button>
-          <SetBuilder draft={draft} onChange={(fn) => setDraft((d) => d && fn(d))} onDone={() => setDraft(null)} ready={state.ready} r={r} notify={notify} />
+          <SetBuilder draft={draft} onChange={(fn) => setDraft((d) => d && fn(d))} onDone={() => setDraft(null)} ready={state.ready} catalog={state.catalog.on} r={r} notify={notify} />
         </div>
       </div>
     );
@@ -741,7 +820,7 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
         ) : (
           <>
             <h3 className="mv-h">In the vote</h3>
-            {!vote.options.length && <p className="muted">None yet. {state.ready ? 'Open a movie and press "Add to a vote", or type one here.' : "Type the movies here."}</p>}
+            {!vote.options.length && <p className="muted">None yet. {state.ready ? 'Open a movie and press "Add to a vote", or type one here.' : state.catalog.on ? "Search for the movies, or type them here." : "Type the movies here."}</p>}
             {vote.options.map((o) => (
               <div key={o.itemId} className="mv-listrow">
                 {o.poster ? <img className="mv-listrow-poster" src={img(o.poster)} alt="" /> : <span className="mv-listrow-poster blank">{o.title.slice(0, 1)}</span>}
@@ -754,7 +833,10 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
                       {(o.playableCount ?? 0) < o.items.length && <span className="muted small">{o.playableCount ? `${o.playableCount} of ${o.items.length} on the media server` : "Typed in: staff put it on"}</span>}
                     </>
                   ) : (
-                    <span className="muted small">{itemWords(o)}</span>
+                    <>
+                      <span className="muted small">{itemWords(o)}</span>
+                      <WatchNote watch={o.watch} />
+                    </>
                   )}
                 </span>
                 <button className="mv-icon" disabled={r.busy} onClick={() => void r.run(() => api.voteRemove(o.itemId))} aria-label={`Remove ${o.title} from the vote`}>
@@ -762,9 +844,13 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
                 </button>
               </div>
             ))}
-            {state.ready && (
+            {(state.ready || state.catalog.on) && (
               <LibrarySearch
                 have={new Set(vote.options.map((o) => o.itemId))}
+                ready={state.ready}
+                catalog={state.catalog.on}
+                onAddCatalog={(m) => void r.run(() => api.voteAdd({ tmdbId: m.tmdbId }))}
+                hasCatalog={(m) => vote.options.some((o) => !o.items && o.manual && o.title.toLowerCase() === m.title.toLowerCase())}
                 onAdd={(cards, from) =>
                   void r.run(async () => {
                     // A whole collection goes in as one set, named after it.
@@ -774,12 +860,12 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
                 }
                 notify={notify}
                 placeholder="Search the library"
-                label="Search the library for a movie to add to the vote"
+                label="Search for a movie to add to the vote"
                 what="the vote"
               />
             )}
             <form className="mv-addrow" onSubmit={addTyped}>
-              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={state.ready ? "Or type a movie's name" : "Type a movie's name"} aria-label="A movie to add to the vote" maxLength={120} />
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={state.ready || state.catalog.on ? "Or type a movie's name" : "Type a movie's name"} aria-label="A movie to add to the vote" maxLength={120} />
               <button disabled={r.busy || !title.trim()}>
                 <IconPlus size={16} /> Add
               </button>
@@ -855,16 +941,22 @@ function Tonight({ state, notify, reload }: { state: StaffState; notify: Notify;
     for (const c of cards) await api.tonightAdd({ itemId: c.id }, when);
     setWhen("");
   });
+  const addCatalog = (m: CatalogMovie) => void r.run(async () => {
+    await api.tonightAdd({ tmdbId: m.tmdbId }, when);
+    setWhen("");
+  });
+  const searchable = state.ready || state.catalog.on;
   return (
     <section className="mv-tonight">
       <h2 className="mv-h">Playing tonight (shown to guests)</h2>
-      {!state.tonight.length && <p className="muted">Nothing listed. {state.ready ? "Search the library or type" : "Type"} what's on tonight and guests see it on the guest page.</p>}
+      {!state.tonight.length && <p className="muted">Nothing listed. {state.ready ? "Search the library or type" : searchable ? "Search or type" : "Type"} what's on tonight and guests see it on the guest page.</p>}
       {state.tonight.map((e) => (
         <div key={e.id} className="mv-listrow">
           {e.poster ? <img className="mv-listrow-poster" src={img(e.poster)} alt="" loading="lazy" /> : <span className="mv-listrow-poster blank">{e.title.slice(0, 1)}</span>}
           <span className="mv-listrow-text">
             <strong>{e.title}</strong>
             {(e.year || e.when) && <span className="muted small">{[e.year, e.when].filter(Boolean).join(" · ")}</span>}
+            <WatchNote watch={e.watch} />
           </span>
           <button aria-pressed={e.onNow} className={`mv-pill${e.onNow ? " is-on" : ""}`} disabled={r.busy} onClick={() => void r.run(() => api.tonightSet(e.id, { onNow: !e.onNow }))}>
             {e.onNow ? "On now" : "Mark on now"}
@@ -874,9 +966,11 @@ function Tonight({ state, notify, reload }: { state: StaffState; notify: Notify;
           </button>
         </div>
       ))}
-      {state.ready && <LibrarySearch have={new Set()} onAdd={addFound} notify={notify} placeholder="Search the library" label="Search the library for tonight's list" what="tonight's list" />}
+      {searchable && (
+        <LibrarySearch have={new Set()} onAdd={addFound} notify={notify} ready={state.ready} catalog={state.catalog.on} onAddCatalog={addCatalog} placeholder="Search the library" label="Search for a movie for tonight's list" what="tonight's list" />
+      )}
       <form className="mv-addrow" onSubmit={add}>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Or type a movie's name" aria-label="Movie name" maxLength={120} />
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={searchable ? "Or type a movie's name" : "Type a movie's name"} aria-label="Movie name" maxLength={120} />
         <input className="mv-when" value={when} onChange={(e) => setWhen(e.target.value)} placeholder="When or where (optional)" aria-label="When or where" maxLength={60} />
         <button disabled={r.busy || !title.trim()}>
           <IconPlus size={16} /> Add

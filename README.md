@@ -85,6 +85,24 @@ Settings. Nothing else depends on it, and if it's the same server, the sign-in c
   would fail: use http for the stream, or get a real certificate.
 - With plain http, the token in every link crosses the internet unencrypted.
 
+## Movie search beyond the library (TMDB, optional)
+
+With a TMDB key, staff search reaches every movie, not just the library, and each result says
+where it can be played in your country: streaming, free, rent or buy. A movie from the catalog
+goes in the guest vote, a set or tonight's list as a named movie: it doesn't play from here,
+staff put it on. Guests see where to watch it too. Without a key, nothing changes.
+
+- **Get a key:** sign up at themoviedb.org, then https://www.themoviedb.org/settings/api. Either
+  the "API Key" or the "API Read Access Token" works.
+- **Where it goes:** Settings → Movie search (TMDB). It's tested before it's kept, and stored only
+  on the box (`secrets.json` in the app's data folder). No page ever shows it again.
+- **Settings:** "Library only" or "Library + catalog", and the country for where to watch (US by
+  default).
+- **Terms:** TMDB's free key is for personal use. A business (a bar showing it to guests) needs
+  TMDB's commercial terms: that's the venue's choice to make.
+- **Credit:** "This product uses the TMDB API but is not endorsed or certified by TMDB." Where to
+  watch comes from JustWatch, via TMDB: both are credited where the data shows.
+
 ## What plays how
 
 Each TV type has a profile, kept as data in `shared/src/profiles.ts`. If the TV can play the

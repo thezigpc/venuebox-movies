@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { activeAnnouncement, basePath, tableMode, type TableModeController } from "@bargames/sdk/client";
-import { clock, runtime, type SetItem, type TvBoard } from "@movies/shared";
+import { clock, runtime, watchLine, type SetItem, type TvBoard } from "@movies/shared";
 import { api, img } from "../api";
 import { setSummary, setTitles } from "../sets";
 import { useVenue } from "../useVenue";
@@ -158,13 +158,14 @@ function VoteBoard({ board, left }: { board: TvBoard; left: number | null }) {
       </p>
       <div className={`tv-options n${Math.min(vote.options.length, 8)}`}>
         {vote.options.slice(0, 8).map((o) => (
-          <div key={o.itemId} className={`tv-option${o.items ? " is-set" : ""}${o.votes > 0 && o.votes === lead ? " lead" : ""}`}>
+          <div key={o.itemId} className={`tv-option${o.items ? " is-set" : ""}${!o.items && o.watch ? " has-watch" : ""}${o.votes > 0 && o.votes === lead ? " lead" : ""}`}>
             {o.items ? <PosterStrip items={o.items} /> : o.poster ? <img src={img(o.poster)} alt="" /> : <span className="tv-poster-blank">{o.title}</span>}
             <span className="tv-option-title">{o.title}</span>
             <span className="tv-option-meta">
               {o.items ? setSummary(o.items) : [o.year, o.runtimeSec ? runtime(o.runtimeSec) : null].filter(Boolean).join(" · ")}
             </span>
             {o.items && <span className="tv-option-list">{setTitles(o.items)}</span>}
+            {!o.items && o.watch && <span className="tv-option-list">{watchLine(o.watch, 2)}</span>}
             <span className="tv-bar big">
               <span style={{ width: `${Math.round((o.votes / most) * 100)}%` }} />
             </span>
@@ -184,6 +185,9 @@ function PosterStrip({ items }: { items: SetItem[] }) {
     </span>
   );
 }
+
+/** Tonight's list has room for where to watch (a catalog movie) up to this many entries. */
+const TONIGHT_WATCH_ROOM = 4;
 
 /** The most titles "Up next" lists before it says how many more. */
 const NEXT_TITLES = 7;
@@ -227,13 +231,18 @@ function Tonight({ board }: { board: TvBoard }) {
       </section>
     );
   }
+  const shown = [...onNow, ...later].slice(0, 7);
+  const room = shown.length <= TONIGHT_WATCH_ROOM;
   return (
     <section className="tv-tonight">
       <span className="tv-kicker">Tonight</span>
       <ul>
-        {[...onNow, ...later].slice(0, 7).map((e) => (
+        {shown.map((e) => (
           <li key={e.id} className={e.onNow ? "now" : ""}>
-            <strong>{e.title}</strong>
+            <div className="tv-tonight-title">
+              <strong>{e.title}</strong>
+              {room && e.watch && <div className="tv-tonight-watch">{watchLine(e.watch, 2)}</div>}
+            </div>
             <span>{e.onNow ? "On now" : (e.when ?? "")}</span>
           </li>
         ))}

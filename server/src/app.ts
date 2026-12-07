@@ -678,6 +678,10 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     "/catalog",
     safe(async (req, res) => {
       const b = (req.body ?? {}) as Record<string, unknown>;
+      // Check the country first, so a bad one doesn't leave a new key half saved.
+      const region = typeof b.region === "string" ? b.region.trim().toUpperCase() : store.settings.catalog.region;
+      if (b.region !== undefined && !/^[A-Z]{2}$/.test(region)) throw new BadRequest("Country: two letters, like US or CA.");
+      if (b.scope !== undefined && b.scope !== "library" && b.scope !== "both") throw new BadRequest("Search: library or both.");
       if (typeof b.key === "string" && b.key.trim()) {
         const key = b.key.trim().slice(0, 1000);
         if (!/^[\w.-]+$/.test(key)) throw new BadRequest("That doesn't look like a TMDB key.");
@@ -689,8 +693,6 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
         log.info("settings", "TMDB key saved", { kind: key.startsWith("eyJ") ? "read token" : "api key" });
       }
       if (b.scope !== undefined || b.region !== undefined) {
-        const region = typeof b.region === "string" ? b.region.trim().toUpperCase() : store.settings.catalog.region;
-        if (b.region !== undefined && !/^[A-Z]{2}$/.test(region)) throw new BadRequest("Country: two letters, like US or CA.");
         const next = cleanCatalog({ scope: b.scope ?? store.settings.catalog.scope, region });
         if (next.region !== store.settings.catalog.region) catalog.clear();
         store.settings.catalog = next;

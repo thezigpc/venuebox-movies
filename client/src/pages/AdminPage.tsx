@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { BoxAdminLink, VenueAnnouncement } from "@bargames/gamekit/client";
 import { bgUrl } from "@bargames/sdk/client";
-import { normaliseServerUrl, PICKABLE_PROFILE_IDS, TV_PROFILES, type AdminState, type TestResult, type TvInfo } from "@movies/shared";
+import { normaliseServerUrl, PICKABLE_PROFILE_IDS, TV_PROFILES, WATCH_CREDIT, type AdminState, type TestResult, type TvInfo } from "@movies/shared";
 import { api, ApiError } from "../api";
 import { AuthGate, useStaffAuth } from "../components/Auth";
 import { useVenue } from "../useVenue";
@@ -312,6 +312,123 @@ function ClosingCard({ state, notify, reload }: { state: AdminState; notify: Not
   );
 }
 
+/** Movie search beyond the library (TMDB) with the venue's own key, and the where-to-watch country. */
+function CatalogCard({ state, notify, reload }: { state: AdminState; notify: Notify; reload: () => Promise<void> }) {
+  const c = state.catalog;
+  const [key, setKey] = useState("");
+  const [keyError, setKeyError] = useState<string | null>(null);
+  const [region, setRegion] = useState(c.region);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setRegion(c.region), [c.region]);
+  const run = async (fn: () => Promise<unknown>, done?: string): Promise<boolean> => {
+    setBusy(true);
+    try {
+      await fn();
+      await reload();
+      if (done) notify(done);
+      return true;
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "That didn't save.", true);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveKey = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setKeyError(null);
+    try {
+      await api.catalogSave({ key: key.trim() });
+      setKey("");
+      await reload();
+      notify("Key saved.");
+    } catch (err) {
+      setKeyError(err instanceof Error ? err.message : "That key didn't save.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const removeKey = () => {
+    if (!window.confirm("Remove the TMDB key? Staff search goes back to the library only.")) return;
+    void run(api.catalogRemoveKey, "Key removed.");
+  };
+  const saveRegion = () => {
+    const r = region.trim().toUpperCase();
+    if (r === c.region) return void setRegion(c.region);
+    void run(() => api.catalogSave({ region: r }), "Saved.").then((ok) => void (!ok && setRegion(c.region)));
+  };
+  const saveScope = (scope: "library" | "both") => void run(() => api.catalogSave({ scope }), "Saved.");
+  return (
+    <section className="card">
+      <h2>Movie search (TMDB)</h2>
+      <p className="muted">
+        Search every movie, not just your library, and see where each one is streaming. Needs your own TMDB key (free for personal use; a business needs TMDB's commercial terms).{" "}
+        <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">
+          Get a key at themoviedb.org
+        </a>
+      </p>
+      {c.keySet ? (
+        <div className="row-form">
+          <p className="ok-line grow">✓ Key saved</p>
+          <button type="button" disabled={busy} onClick={removeKey}>
+            Remove key
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={saveKey} className="row-form">
+          <label className="grow">
+            TMDB API key or read access token
+            <input type="password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} />
+          </label>
+          <button className="primary" disabled={busy || !key.trim()}>
+            Save key
+          </button>
+        </form>
+      )}
+      {keyError && <p className="error">{keyError}</p>}
+      {c.problem && (
+        <div className="warn">
+          <strong>{c.problem}</strong>
+        </div>
+      )}
+      <div className="mv-field">
+        <span className="mv-field-label">Staff search</span>
+        <label className="check">
+          <input type="radio" name="catalog-scope" checked={c.scope === "library"} disabled={busy} onChange={() => saveScope("library")} /> Library only
+        </label>
+        <label className="check">
+          <input type="radio" name="catalog-scope" checked={c.scope === "both"} disabled={busy} onChange={() => saveScope("both")} /> Library + catalog
+        </label>
+      </div>
+      {c.scope === "both" && !c.keySet && <p className="muted small">Add a key to search the catalog.</p>}
+      <div className="row-form">
+        <label>
+          Country for where to watch
+          <input
+            className="num"
+            maxLength={2}
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="US"
+            value={region}
+            disabled={busy}
+            onChange={(e) => setRegion(e.target.value.toUpperCase())}
+            onBlur={saveRegion}
+            onKeyDown={(e) => e.key === "Enter" && saveRegion()}
+          />
+        </label>
+        <button type="button" disabled={busy || region.trim().toUpperCase() === c.region} onClick={saveRegion}>
+          Save country
+        </button>
+      </div>
+      <p className="muted small">Two letters, like US, CA or GB.</p>
+      <p className="muted small">This product uses the TMDB API but is not endorsed or certified by TMDB. {WATCH_CREDIT}.</p>
+    </section>
+  );
+}
+
 export function AdminPage() {
   const venue = useVenue();
   const { phase, check, signOut } = useStaffAuth();
@@ -367,6 +484,7 @@ export function AdminPage() {
             <SignInCard state={state} reload={reload} notify={notify} />
             <TvsCard state={state} notify={notify} reload={reload} />
             <ClosingCard state={state} notify={notify} reload={reload} />
+            <CatalogCard state={state} notify={notify} reload={reload} />
             <p className="muted small center">Plex (on the same server) is planned: Jellyfin only for now.</p>
           </main>
         )}

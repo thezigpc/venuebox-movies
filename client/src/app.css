@@ -1221,8 +1221,17 @@
   text-overflow: ellipsis;
 }
 .tv-options.n5 .tv-option.is-set,
-.tv-options.n6 .tv-option.is-set {
+.tv-options.n6 .tv-option.is-set,
+.tv-options.n5 .tv-option.has-watch,
+.tv-options.n6 .tv-option.has-watch {
   grid-template-rows: auto auto auto 1fr auto;
+}
+/* A catalog movie's where-to-watch line takes the set list's row: the poster spans it too. */
+.tv-options.n5 .tv-option.has-watch img,
+.tv-options.n5 .tv-option.has-watch .tv-poster-blank,
+.tv-options.n6 .tv-option.has-watch img,
+.tv-options.n6 .tv-option.has-watch .tv-poster-blank {
+  grid-row: 1 / span 5;
 }
 .tv-options.n5 .tv-option .tv-strip,
 .tv-options.n6 .tv-option .tv-strip {
@@ -1253,7 +1262,9 @@
   margin: 0;
 }
 .tv-options.n7 .tv-option.is-set,
-.tv-options.n8 .tv-option.is-set {
+.tv-options.n8 .tv-option.is-set,
+.tv-options.n7 .tv-option.has-watch,
+.tv-options.n8 .tv-option.has-watch {
   gap: 0.3vh;
 }
 .tv-options.n7 .tv-option-list,
@@ -1353,6 +1364,16 @@
   color: var(--muted);
   font-size: 3vh;
   white-space: nowrap;
+}
+.tv-tonight-title {
+  min-width: 0;
+}
+.tv-tonight-watch {
+  color: var(--muted);
+  font-size: 2.4vh;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .tv-tonight li.now {
   border-left: 1vh solid var(--primary);

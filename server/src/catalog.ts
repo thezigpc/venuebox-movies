@@ -93,7 +93,13 @@ export class TmdbCatalog {
 
   /** Checks a key before it's saved: TMDB answers 401 to a bad one. */
   async test(key: string): Promise<void> {
-    await this.get("/configuration", {}, key);
+    try {
+      await this.get("/configuration", {}, key);
+    } catch (err) {
+      // A refused key is the request's fault (400), not a TMDB outage (502).
+      if (err instanceof CatalogError && /refused the key/.test(err.message)) throw new CatalogError("TMDB refused that key: check it and try again.", 400);
+      throw err;
+    }
   }
 
   private async details(id: number): Promise<TmdbMovie> {
