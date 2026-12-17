@@ -209,6 +209,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       tonight: store.settings.tonight,
       sets: store.settings.sets,
       catalog: catalogStatus(),
+      noVideoTvs: (video.others?.() ?? []).map((t) => ({ displayId: t.id, name: t.name })),
     };
   }
 

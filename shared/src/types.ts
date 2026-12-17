@@ -356,6 +356,8 @@ export interface StaffState {
   sets: SavedSet[];
   /** The movie catalog (TMDB) beyond the library. */
   catalog: CatalogStatus;
+  /** The box's TVs that can't play movies from here (Rokus, a Vizio): named when staff cast to one. */
+  noVideoTvs: { displayId: string; name: string }[];
 }
 
 export interface AdminState extends StaffState {

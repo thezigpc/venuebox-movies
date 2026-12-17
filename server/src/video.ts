@@ -63,18 +63,27 @@ export interface VideoOut {
   play(displayId: string, a: PlayVideoArgs): Promise<VideoResult>;
   control(displayId: string, action: VideoAction): Promise<VideoResult>;
   status(displayId: string): Promise<VideoStatus>;
+  /**
+   * The box's TVs that can't be handed a video (Rokus, a Vizio: no `video` in bg.tvs()), as of
+   * the last tvs(). Staff may cast Movies' page to one and land here from its "Pick a movie".
+   */
+  others?(): { id: string; name: string }[];
 }
 
 export function createBoxVideo(bg: BarGames): VideoOut {
   // Off a box the SDK answers playVideo with reason "unsupported"; we say why first.
   const problem = (): VideoProblem => (bg.connected ? null : "standalone");
+  let others: { id: string; name: string }[] = [];
   return {
     fake: false,
     problem,
+    others: () => others,
     async tvs() {
       if (problem()) return [];
       // Only TVs the box can hand a link to carry `video` (a box before 0.27.0 sends none).
-      return (await bg.tvs()).flatMap((t) => {
+      const all = await bg.tvs();
+      others = all.filter((t) => !t.video).map((t) => ({ id: t.id, name: t.name }));
+      return all.flatMap((t) => {
         if (!t.video) return [];
         const formats = readFormats(t.video.formats);
         return [{ id: t.id, name: t.name, ...(t.group ? { group: t.group } : {}), kind: t.video.kind, ...(t.video.model ? { model: t.video.model } : {}), online: t.online, ...(formats ? { formats } : {}) }];
@@ -165,6 +174,8 @@ export function createFakeVideo(opts: { http: Http; now?: () => number; probe?: 
   return {
     fake: true,
     probes,
+    // Dev: a TV like the venue's Rokus, which the box can't hand a video.
+    others: () => [{ id: "fake-novideo", name: "Fake Lobby TV (no video)" }],
     /** As if someone used the TV's own remote for something only the app can do. */
     remote(displayId, action) {
       remotes.set(displayId, [...(remotes.get(displayId) ?? []), action]);

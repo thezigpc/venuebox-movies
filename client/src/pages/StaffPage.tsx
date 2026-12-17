@@ -1273,6 +1273,10 @@ function Shell({ state, name, notify, reload, signOut }: { state: StaffState; na
     const want = hash.get("tv");
     if (want) setTvState(want);
   }, [hash]);
+  // The box's "Pick a movie" after a cast to a TV the box can't hand a video (a Roku): say so,
+  // and which TV a movie started here goes to, rather than switching TVs without a word.
+  const [castSeen, setCastSeen] = useState(false);
+  const castTo = castSeen ? undefined : state.noVideoTvs.find((t) => t.displayId === hash.get("tv"));
   const openCard = (c: Card) => setOpen((o) => [...o, c.id]);
   const voteBusy = state.vote.open || !!state.vote.winner || state.vote.options.length > 0;
 
@@ -1293,6 +1297,15 @@ function Shell({ state, name, notify, reload, signOut }: { state: StaffState; na
           </button>
         </header>
         <Banner state={state} />
+        {castTo && (
+          <p className="banner">
+            <strong>{castTo.name} can't play movies from the box yet</strong> (only Apple TVs, Venuebox apps and a screen plugged into the box can).{" "}
+            {tv ? <>A movie you start here plays on <strong>{tv.name}</strong>; pick another TV if you like.</> : "There's no TV here that can play one."} {castTo.name} keeps showing Movies until something else is cast to it from the box admin.{" "}
+            <button className="link small" onClick={() => setCastSeen(true)}>
+              OK
+            </button>
+          </p>
+        )}
         {state.ready && <Browse onOpen={openCard} notify={notify} />}
         <Tonight state={state} notify={notify} reload={reload} />
         <p className="muted small pad">

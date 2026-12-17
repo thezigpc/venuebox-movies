@@ -405,6 +405,7 @@ export class Player {
     if (shrunkTo) pb = { ...pb, reasons: [`shrunk to ${shrunkTo}p${why ? ` (${why})` : ""}`, ...pb.reasons.filter((r) => !/ is above /.test(r))] };
     const poster = source.tvPosterUrl(id);
     const r = await this.o.video.play(tv.id, { url: pb.url, mime: pb.mime, title, ...(poster ? { poster } : {}), ...(pb.startAt ? { startAt: pb.startAt } : {}), ...(pb.tracks ? { tracks: pb.tracks } : {}) });
+    if (!r.ok) log.warn("player", "the TV refused the video", { tv: tv.name, title, reason: r.reason, message: r.message });
     if (!r.ok) throw new PlayError(r.message || reasonWords(r.reason) || `${tv.name} didn't take the video${r.reason ? ` (${r.reason})` : ""}.`);
     const now = this.now();
     s.message = undefined;

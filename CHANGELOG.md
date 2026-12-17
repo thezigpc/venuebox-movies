@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1 (2026-12-17)
+- Staff who cast Movies to a TV that can't play movies from the box (a Roku, the Vizio) and land on
+  "Pick a movie" are told so, and which TV a movie would play on, instead of Movies quietly
+  switching to another TV.
+- A TV refusing a video is logged (TV, title, reason; never the link), so the next report can be traced.
+
 ## 0.11.0 (2026-12-07)
 - **Search beyond the library with your own TMDB key**, and see where each movie is streaming,
   free, rentable or for sale in your country (TMDB's data, from JustWatch; credited where it
