@@ -670,7 +670,7 @@ export class JellyfinSource implements MediaSource {
 
   async poster(id: string, width: number): Promise<{ contentType: string; body: Buffer } | null> {
     try {
-      const r = await this.call("GET", `/Items/${encodeURIComponent(id)}/Images/Primary?maxWidth=${Math.round(width)}&quality=85`, undefined, { timeoutMs: 10_000 });
+      const r = await this.call("GET", `/Items/${encodeURIComponent(id)}/Images/Primary?maxWidth=${Math.round(width)}&quality=85&format=Jpg`, undefined, { timeoutMs: 10_000 });
       const type = String(r.headers["content-type"] ?? "");
       if (!type.startsWith("image/")) return null;
       return { contentType: type, body: r.body };

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.0 (2026-12-24)
+- **The TV page on a Roku** (SDK 0.36.0, box 0.56.0): Movies' TV page as a native scene
+  (`routes.scene` "/tv.json") the Venuebox Roku app draws itself. It shows the vote (1 to 8
+  options with posters, set strips, where to watch, vote bars, the leader framed, the countdown),
+  the winner waiting, tonight's list (pages of seven), "On now" with moving progress bars, and
+  the scan code. A Roku showing it knows which TV it is on. It redraws within 2 s of any change;
+  the countdown and bars run on the TV. Works on today's Roku app (square corners) and rounds
+  corners on newer ones.
+- Posters from Jellyfin are always JPEG (a Roku can't draw WebP).
+
 ## 0.11.1 (2026-12-17)
 - Staff who cast Movies to a TV that can't play movies from the box (a Roku, the Vizio) and land on
   "Pick a movie" are told so, and which TV a movie would play on, instead of Movies quietly

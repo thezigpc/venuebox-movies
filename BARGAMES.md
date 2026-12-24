@@ -1,7 +1,7 @@
-# Bar Games integration report: Movies 0.11.0
+# Bar Games integration report: Movies 0.12.0
 
 - **Level:** 3, an app and a media provider.
-- **SDK:** 0.33.0.
+- **SDK:** 0.36.0.
   - Box 0.27.0: `bg.playVideo` / `videoControl` / `videoStatus`, `bg.tvs()[].video`, and
     the standard `video_started` / `video_stopped` events.
   - Box 0.28.0: Venuebox apps, `video: { kind: "venuebox", model, formats }`.
@@ -10,6 +10,7 @@
   - Box 0.29.0: `playVideo.tracks`, `videoControl({audio}|{subtitle})`, `videoStatus.audio/subtitle/remote`.
   - Box 0.50.0: `sceneActions` and `adminLinks[].onCast`.
   - Box 0.51.0: `adminLinks[].autoOpen` (older boxes show the button).
+  - Box 0.54.0/0.56.0: `routes.scene` "/tv.json" (the TV page as a native scene for Rokus), `bg.sendScene`, `bg.sceneChanged`.
 - **GameKit:** 0.10.6.
 - **Manifest:**
   - `id: movies`, port 3017, `routing.basePath: true`, `network.internet: true`;

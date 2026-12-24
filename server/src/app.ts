@@ -11,6 +11,7 @@ import { adminRouter, createAdminAuth, createJsonStore, serveSpa, type AdminAuth
 import { canDirectPlay, DEFAULT_NAME, isProfileId, normaliseServerUrl, type AdminState, type CatalogMovie, type CatalogSearch, type CatalogStatus, type CertOffer, type ServerStatus, type PublicState, type SetItem, type StaffState, type TestResult, type TrackChoice, type TvBoard } from "@movies/shared";
 import { venueName } from "./bargames.js";
 import { CatalogError, sameMovie, TmdbCatalog } from "./catalog.js";
+import { buildScene } from "./scene.js";
 import { VERSION } from "./config.js";
 import type { VenueOpenState } from "@bargames/sdk";
 import { cleanCloseStop, Closing } from "./closing.js";
@@ -100,10 +101,18 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   const probe = o.probeCert ?? probeCertificate;
 
   let cachedName = store.settings.name || o.gameName || DEFAULT_NAME;
-  const refreshName = () =>
+  // For the TV scene: the venue's name and the guest page's address (the QR).
+  let venueLabel = "";
+  let guestUrl = "";
+  const refreshName = () => {
     void venueName(bg)
       .then((n) => (cachedName = n ?? (store.settings.name || o.gameName || DEFAULT_NAME)))
       .catch(() => undefined);
+    if (bg.connected) {
+      void bg.venue().then((v) => (venueLabel = v.venue.name ?? ""), () => undefined);
+      void bg.publicUrl("/").then((u) => (guestUrl = u ?? ""), () => undefined);
+    }
+  };
   refreshName();
 
   const jellyfin = new JellyfinSource({
@@ -151,7 +160,22 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     isPlaying: (id) => player.nowPlaying(id) != null && player.nowPlaying(id)!.state !== "error",
     play: (displayId, ids, label) => player.playList(displayId, ids, label, { resume: false }),
   });
-  const voteTimer = setInterval(() => void vote.tick(), 2000);
+  // Rokus drawing the scene fetch it again when what it shows changes (checked every 2 s, so a
+  // burst of votes is one fetch). Countdown and playback bars run on the TV and don't count.
+  let sceneSig = "";
+  const sceneTick = () => {
+    if (!bg.connected) return;
+    const p = publicState();
+    const sig = JSON.stringify([p.playing.map((x) => [x.tv, x.title, x.paused, x.poster]), p.tonight, p.vote && { ...p.vote, closesInSec: undefined }, vote.staffView().winnerTvName, venueLabel, guestUrl, p.name]);
+    if (sig === sceneSig) return;
+    const first = !sceneSig;
+    sceneSig = sig;
+    if (!first) void bg.sceneChanged().catch(() => undefined);
+  };
+  const voteTimer = setInterval(() => {
+    void vote.tick();
+    sceneTick();
+  }, 2000);
   voteTimer.unref();
   // Closing time: what's still on a while after the venue closes is stopped (SDK 0.24.0).
   const closing = new Closing({
@@ -331,6 +355,14 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   // page). Never from the URL: that could be forged. Unknown: the whole venue.
   app.get("/api/public/board", (req, res) => {
     res.set("Cache-Control", "no-store");
+    res.json(boardFor(req));
+  });
+  // The same board as a native scene (routes.scene): a Roku draws it with no browser. Fetched
+  // by the TV on the box's LAN address with its screen cookie, so bg.screen(req) says which TV.
+  app.get("/tv.json", (req, res) => {
+    bg.sendScene(req, res, buildScene({ board: boardFor(req), ...(venueLabel ? { venueName: venueLabel } : {}), guestUrl: guestUrl || "/", ...(vote.closesAtMs != null ? { closesAt: vote.closesAtMs } : {}), poster: (p) => p.replace(/^\//, "") }));
+  });
+  function boardFor(req: Request): TvBoard {
     const want = bg.screen(req)?.id ?? "";
     const tv = want ? player.cachedTvs().find((t) => t.id === want) : undefined;
     const pub = publicState();
@@ -348,8 +380,8 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     if (v?.winner && !v.open && (!tv || !st.winnerDisplayId || st.winnerDisplayId === tv.id)) {
       board.upNext = { title: v.winner.title, votes: v.winner.votes, ...(v.winner.poster ? { poster: v.winner.poster } : {}), ...(st.winnerTvName ? { tvName: st.winnerTvName } : {}), ...(v.winner.items ? { items: v.winner.items } : {}) };
     }
-    res.json(board);
-  });
+    return board;
+  }
   app.post("/api/public/vote", express.json({ limit: "2kb" }), (req, res) => {
     res.set("Cache-Control", "no-store");
     const b = (req.body ?? {}) as Record<string, unknown>;

@@ -46,6 +46,10 @@ export class Vote {
   private displayId: string | undefined;
   private closes: VoteCloses = "manual";
   private closesAt: number | undefined;
+  /** When an open vote closes by itself (ms), for the TV scene's countdown. */
+  get closesAtMs(): number | undefined {
+    return this.open ? this.closesAt : undefined;
+  }
   /** Off (the default): the winner waits for staff to review the result and press play. */
   private autoPlay = false;
   private votes = new Map<string, string>();

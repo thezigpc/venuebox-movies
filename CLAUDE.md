@@ -60,6 +60,12 @@ doubletake or screen capture for movies.
     `watch`. Catalog posters are signed `tmdb:/file.jpg` ids through the app. Tests: fake TMDB via the
     `tmdb` app option (`server/test/catalog.test.ts`).
   - The user's rule: anything found outside the library also says where it can be played.
+- `server/src/scene.ts` (0.12.0, SDK 0.36.0): the TV page as a native scene for Rokus (`routes.scene`
+  "/tv.json", `bg.sendScene`), built from the same `TvBoard` (`boardFor(req)` in app.ts, per TV by
+  `bg.screen(req)`). Fixed text slots and a rect behind the leader (level-1 Roku apps skip columns,
+  borders and corners); captions box at the bottom (`SCENE_CAPTIONS`); poster paths relative to the
+  document. `sceneTick` in app.ts calls `bg.sceneChanged()` when the board's signature changes
+  (checked every 2 s). Preview: mock box `/__bargames/scene-preview?url=/movies/tv.json`.
 - Client (routes: player `/` guests, table `/tv` the TV screen, host `/staff`, admin `/admin`):
   - `pages/GuestPage.tsx`: public; what's on, tonight's list, the vote (`/api/public/*`);
   - `pages/StaffPage.tsx`: `useLayout` picks phone (mini bar + full remote), portrait (dock)
@@ -103,7 +109,7 @@ doubletake or screen capture for movies.
 - Events: standard `video_started { tv, title }` / `video_stopped { tv }`.
 - SDK 0.18.2: `kind: "local"` (a screen on the box, mpv). `formats` wins whatever the kind
   (`profileFor`, `canSeek`).
-- Vendored SDK 0.33.0 (Movies 0.10.1): `adminLinks` "Pick a movie" has `autoOpen` (box 0.51.0 opens
+- Vendored SDK 0.36.0 (Movies 0.12.0; scenes). SDK 0.33.0 (Movies 0.10.1): `adminLinks` "Pick a movie" has `autoOpen` (box 0.51.0 opens
   it in the same tab on the iPad that cast, when one TV was cast; else the button).
 - Box 0.50.0 / SDK 0.32.0 (Movies 0.9.0): the box puts back what a TV showed before a video
   (venue setting "When a video ends"; 8 s grace, so the next play keeps the TV); Movies sends
