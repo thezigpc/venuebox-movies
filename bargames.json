@@ -2,8 +2,8 @@
   "id": "movies",
   "name": "Movies",
   "kind": "app",
-  "version": "0.13.0",
-  "image": "ghcr.io/thezigpc/movies:0.13.0",
+  "version": "0.13.1",
+  "image": "ghcr.io/thezigpc/movies:0.13.1",
   "port": 3017,
   "sdk": {
     "version": "0.36.0",

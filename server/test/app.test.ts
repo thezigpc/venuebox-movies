@@ -884,12 +884,48 @@ describe("a TV's queue", () => {
   const skip = (tv: string) => t.api<{ error?: string }>("POST", `/api/admin/tvs/${tv}/control`, { action: "next" });
   const last = () => t.tvs.plays.at(-1)!.args;
 
-  test("a TV with nothing on plays what's added", async () => {
+  test("a TV with nothing on: the queue is built first and waits for Start", async () => {
     const r = await add("atv", "m2");
     assert.equal(r.status, 200);
-    assert.deepEqual([r.body.value.playing, r.body.value.title], [true, "Plain Movie"]);
-    assert.match(last().url, /\/m2\//);
+    assert.deepEqual([r.body.value.playing, r.body.value.title], [false, "Plain Movie"]);
+    await add("atv", "s1");
+    await add("atv", "m1");
+    assert.equal(t.tvs.plays.length, 0, "nothing plays by itself");
+    assert.equal((await add("atv", "m1")).status, 409, "already waiting");
+    const tv = (await state()).tvs.find((x) => x.displayId === "atv")!;
+    assert.deepEqual([tv.now, tv.waiting], [null, 4]);
+    let q = await queue("atv");
+    assert.equal(q.waiting, true);
+    assert.deepEqual(q.items.map((i) => [i.at, i.id]), [[0, "m2"], [1, "e2"], [2, "e3"], [3, "m1"]]);
+    q = (await t.api<Q>("POST", "/api/admin/tvs/atv/queue/3/next", { id: "m1" })).body.value;
+    assert.deepEqual(q.items.map((i) => i.id), ["m1", "m2", "e2", "e3"], "moved up: first");
+    q = (await t.api<Q>("DELETE", "/api/admin/tvs/atv/queue/2?id=e2")).body.value;
+    assert.deepEqual(q.items.map((i) => i.id), ["m1", "m2", "e3"]);
+    assert.equal((await skip("atv")).status, 409, "nothing to skip yet");
+
+    const s = await t.api<{ value: { title: string } }>("POST", "/api/admin/tvs/atv/queue/start");
+    assert.equal(s.status, 200);
+    assert.equal(s.body.value.title, "Big Movie");
+    assert.match(last().url, /\/m1\//);
+    const after = (await state()).tvs.find((x) => x.displayId === "atv")!;
+    assert.deepEqual([after.waiting, after.now!.queueLeft, after.now!.upNext], [undefined, 2, "2 more in the queue"]);
+    assert.deepEqual((await queue("atv")).items.map((i) => i.id), ["m2", "e3"]);
+    assert.equal((await t.api("POST", "/api/admin/tvs/atv/queue/start")).status, 409, "already playing");
+  });
+
+  test("Play on a TV with a waiting queue: that first, then the queue", async () => {
+    await add("atv", "m2");
+    await t.api("POST", "/api/admin/play", { displayId: "atv", itemId: "m1" });
+    assert.match(last().url, /\/m1\//);
+    assert.deepEqual((await queue("atv")).items.map((i) => i.id), ["m2"]);
+    assert.equal((await state()).tvs.find((x) => x.displayId === "atv")!.waiting, undefined);
+  });
+
+  test("closing time clears waiting queues", async () => {
+    await add("atv", "m2");
+    t.app.player.clearWaiting();
     assert.equal((await queue("atv")).items.length, 0);
+    assert.equal((await t.api("POST", "/api/admin/tvs/atv/queue/start")).status, 409);
   });
 
   test("add, look, play next, remove, skip", async () => {

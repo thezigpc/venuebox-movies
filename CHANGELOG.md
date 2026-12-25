@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.1 (2026-12-24)
+- **Build a queue before anything plays.** On a TV with nothing on, "Add to the queue" lines movies
+  up instead of playing; the remote shows "Queue · N ready" with **Start the queue** (reorder or
+  remove first). Playing a movie on that TV puts it first and the queue after it. Waiting queues
+  are cleared at closing time. Kept in memory: a restart of the app forgets them.
+
 ## 0.13.0 (2026-12-24)
 - **A queue for each TV.** In a movie's sheet, "Add to the queue on <TV>" puts it after what's
   playing (a series adds its episodes from the next one up; a collection, its movies). A TV with

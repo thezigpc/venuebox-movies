@@ -429,6 +429,7 @@
   border-color: transparent;
   font-weight: 600;
   padding-left: 0;
+  white-space: nowrap;
 }
 .mv-queue-list {
   list-style: none;

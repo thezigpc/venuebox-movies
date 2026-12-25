@@ -269,6 +269,7 @@ export class Player {
       canSeek: canSeek(tv),
       tracksNative: tv.formats?.tracks === true,
       now: this.nowPlaying(tv.id),
+      ...(!this.live(tv.id) && this.waiting.get(tv.id)?.length ? { waiting: this.waiting.get(tv.id)!.length } : {}),
     };
   }
 
@@ -332,6 +333,9 @@ export class Player {
 
   // ---------------------------------------------------------------- the queue
 
+  /** Staff's queue for a TV with nothing on, waiting for "Start the queue". */
+  private waiting = new Map<string, string[]>();
+
   /** Titles and posters for the queue view, looked up once per item. */
   private cards = new Map<string, Omit<QueueItem, "at" | "id">>();
 
@@ -340,10 +344,20 @@ export class Player {
    * end of a TV's queue. A TV with nothing on plays it now: staff asked for it on that TV.
    */
   async enqueue(displayId: string, itemId: string): Promise<{ title: string; added: number; playing: boolean }> {
-    const s = this.sessions.get(displayId);
-    if (!s || (!s.current && !s.busy)) {
-      const r = await this.play(displayId, itemId, { resume: true });
-      return { title: r.title, added: 1, playing: true };
+    const s = this.live(displayId);
+    if (!s) {
+      const tv = (await this.tvs()).find((t) => t.id === displayId) ?? (await this.tvs(true)).find((t) => t.id === displayId);
+      if (!tv) throw new PlayError("The box doesn't know that TV, or it can't play videos.", 404);
+      const q = await this.o.source().queue(itemId);
+      const list = this.waiting.get(displayId) ?? [];
+      const there = new Set(list);
+      const ids = q.ids.filter((id) => !there.has(id));
+      if (!q.ids.length) throw new PlayError("There's nothing to play in that.");
+      if (!ids.length) throw new PlayError(`${q.label || "That"} is already in the queue.`);
+      if (list.length + ids.length > MAX_QUEUE) throw new PlayError(`The queue holds up to ${MAX_QUEUE}: remove something first.`);
+      this.waiting.set(displayId, [...list, ...ids]);
+      log.info("player", "added to the waiting queue", { tv: tv.name, title: q.label, items: ids.length });
+      return { title: q.label, added: ids.length, playing: false };
     }
     const q = await this.o.source().queue(itemId);
     if (this.sessions.get(displayId) !== s) throw new PlayError("That TV just stopped: try again.");
@@ -358,10 +372,20 @@ export class Player {
     return { title: q.label, added: ids.length, playing: false };
   }
 
-  /** What waits after the item playing on a TV, with titles (the first `limit`). */
-  async queueView(displayId: string, limit = 25): Promise<QueueView> {
+  /** A TV's session while something is on it or starting (not one left only to show an error). */
+  private live(displayId: string): Session | undefined {
     const s = this.sessions.get(displayId);
-    if (!s) return { label: "", items: [], more: 0 };
+    return s && (s.current || s.busy) ? s : undefined;
+  }
+
+  /** What waits after the item playing on a TV (nothing on: the waiting queue), with titles (the first `limit`). */
+  async queueView(displayId: string, limit = 25): Promise<QueueView> {
+    const s = this.live(displayId);
+    if (!s) {
+      const list = this.waiting.get(displayId) ?? [];
+      const items = await Promise.all(list.slice(0, limit).map(async (id, at) => ({ at, id, ...(await this.card(id)) })));
+      return { label: "Queue", items, more: Math.max(0, list.length - limit), waiting: true };
+    }
     const from = s.index + 1;
     const ids = s.queue.slice(from, from + limit);
     const items = await Promise.all(ids.map(async (id, i) => ({ at: from + i, id, ...(await this.card(id)) })));
@@ -382,24 +406,43 @@ export class Player {
     }
   }
 
-  /** The queued item at `at` (checked against its id: the queue may have moved on). */
-  private queued(displayId: string, at: number, id: string): Session {
-    const s = this.sessions.get(displayId);
-    if (!s || at <= s.index || s.queue[at] !== id) throw new PlayError("The queue changed: look at it again.");
-    return s;
+  /**
+   * The list an item at `at` is in, checked against its id (the queue may have moved on): the
+   * playing session's queue (first: the place after the one on) or the waiting queue (first: 0).
+   */
+  private queued(displayId: string, at: number, id: string): { list: string[]; first: number; s?: Session } {
+    const s = this.live(displayId);
+    const list = s ? s.queue : this.waiting.get(displayId);
+    const first = s ? s.index + 1 : 0;
+    if (!list || at < first || list[at] !== id) throw new PlayError("The queue changed: look at it again.");
+    return { list, first, ...(s ? { s } : {}) };
   }
 
   removeQueued(displayId: string, at: number, id: string): void {
-    const s = this.queued(displayId, at, id);
-    s.queue.splice(at, 1);
+    const { list, s } = this.queued(displayId, at, id);
+    list.splice(at, 1);
+    if (!s && !list.length) this.waiting.delete(displayId);
   }
 
-  /** Moves a queued item up to play right after this one. */
+  /** Moves a queued item up to play next (after the one on, or first when it starts). */
   playNextQueued(displayId: string, at: number, id: string): void {
-    const s = this.queued(displayId, at, id);
-    s.queue.splice(at, 1);
-    s.queue.splice(s.index + 1, 0, id);
-    s.added = true;
+    const { list, first, s } = this.queued(displayId, at, id);
+    list.splice(at, 1);
+    list.splice(first, 0, id);
+    if (s) s.added = true;
+  }
+
+  /** Staff start the waiting queue: its first plays, the rest follow. */
+  async startQueue(displayId: string): Promise<{ title: string; method: "direct" | "transcode"; reasons: string[] }> {
+    if (this.live(displayId)) throw new PlayError("Something is already on that TV: what you add goes after it.");
+    const list = this.waiting.get(displayId);
+    if (!list?.length) throw new PlayError("The queue for that TV is empty.");
+    return this.begin(displayId, list[0]!, async () => ({ ids: [...list], label: "the queue" }), { resume: true }, true);
+  }
+
+  /** Lines up nothing more: the waiting queue of every TV goes (closing time). */
+  clearWaiting(): void {
+    this.waiting.clear();
   }
 
   /** Staff skip to the next item in the queue. */
@@ -433,7 +476,7 @@ export class Player {
     }
   }
 
-  private async begin(displayId: string, itemId: string, queue: () => Promise<{ ids: string[]; label: string }>, opts: PlayOptions): Promise<{ title: string; method: "direct" | "transcode"; reasons: string[] }> {
+  private async begin(displayId: string, itemId: string, queue: () => Promise<{ ids: string[]; label: string }>, opts: PlayOptions, fromWaiting = false): Promise<{ title: string; method: "direct" | "transcode"; reasons: string[] }> {
     const problem = this.o.video.problem();
     if (problem) throw new PlayError(problemWords(problem));
     const tv = (await this.tvs()).find((t) => t.id === displayId) ?? (await this.tvs(true)).find((t) => t.id === displayId);
@@ -445,10 +488,21 @@ export class Player {
     await this.end(displayId, { emit: false, stopTv: false });
     const choice: TrackChoice = { ...(opts.audioIndex != null ? { audioIndex: opts.audioIndex } : {}), ...(opts.subtitleIndex != null ? { subtitleIndex: opts.subtitleIndex } : {}) };
     const s: Session = { displayId, tvName: tv.name, originId: itemId, label: q.label, queue: q.ids, index: 0, current: null, ...(Object.keys(choice).length ? { firstChoice: choice } : {}), ...(opts.quality && opts.quality !== "auto" ? { quality: opts.quality } : {}) };
+    // A waiting queue on this TV plays after what staff just picked (or is what they started).
+    const waiting = this.waiting.get(displayId);
+    if (waiting?.length) {
+      if (!fromWaiting) {
+        const there = new Set(s.queue);
+        s.queue.push(...waiting.filter((id) => !there.has(id)));
+      }
+      s.added = true;
+    }
     this.sessions.set(displayId, s);
     s.busy = true;
     try {
-      return await this.startCurrent(s, tv, opts.resume !== false);
+      const r = await this.startCurrent(s, tv, opts.resume !== false);
+      if (this.waiting.get(displayId) === waiting) this.waiting.delete(displayId);
+      return r;
     } catch (err) {
       if (this.sessions.get(displayId) === s) this.sessions.delete(displayId);
       throw err;

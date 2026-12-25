@@ -82,7 +82,7 @@ function Poster({ card, onOpen }: { card: Card; onOpen: (c: Card) => void }) {
 function tvWords(tv: TvInfo): string {
   if (!tv.online) return "Offline";
   const n = tv.now;
-  if (!n) return "Ready";
+  if (!n) return tv.waiting ? `Ready · ${tv.waiting} in the queue` : "Ready";
   if (n.state === "starting") return "Starting…";
   if (n.state === "error") return "Problem";
   return n.state === "paused" ? "Paused" : "Playing";
@@ -295,27 +295,37 @@ function UpNext({ tv, vote, r }: { tv: TvInfo; vote: VoteStaff; r: ReturnType<ty
   );
 }
 
-/** What waits on this TV after what's playing: skip to the next one, or open the list to remove or move one up. */
+/**
+ * A TV's queue. While something plays: what comes after it, with Skip to next. With nothing on:
+ * the list staff lined up, with Start the queue. Open it to remove one or move one up.
+ */
 function QueuePanel({ tv, r }: { tv: TvInfo; r: ReturnType<typeof useRemote> }) {
-  const n = tv.now!;
-  const left = n.queueLeft ?? 0;
-  const [open, setOpen] = useState(false);
+  const n = tv.now;
+  const playing = !!n && n.state !== "error";
+  const left = playing ? (n!.queueLeft ?? 0) : (tv.waiting ?? 0);
+  const [open, setOpen] = useState(!playing);
   const [q, setQ] = useState<QueueView | null>(null);
   const load = useCallback(() => api.queue(tv.displayId).then(setQ, () => setQ(null)), [tv.displayId]);
   useEffect(() => {
     if (open && left) void load();
-  }, [open, load, n.itemId, left]);
-  if (!left || n.state === "error") return null;
+  }, [open, load, n?.itemId, left, playing]);
+  if (!left) return null;
   const change = (fn: () => Promise<QueueView>) => void r.run(async () => setQ(await fn()));
   return (
     <div className="mv-queue">
       <div className="mv-queue-head">
         <button className="mv-queue-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          {open ? <IconUp size={16} /> : <IconDown size={16} />} Queue · {left} waiting
+          {open ? <IconUp size={16} /> : <IconDown size={16} />} Queue · {left} {playing ? "waiting" : "ready"}
         </button>
-        <button disabled={r.busy || n.state === "starting"} onClick={() => void r.control("next")}>
-          Skip to next
-        </button>
+        {playing ? (
+          <button disabled={r.busy || n!.state === "starting"} onClick={() => void r.control("next")}>
+            Skip to next
+          </button>
+        ) : (
+          <button className="primary" disabled={r.busy || !tv.online} onClick={() => void r.run(() => api.queueStart(tv.displayId), "The queue didn't start.")}>
+            <IconPlay size={16} /> Start the queue
+          </button>
+        )}
       </div>
       {open && !q && <p className="muted small">Loading…</p>}
       {open && q && (
@@ -325,10 +335,10 @@ function QueuePanel({ tv, r }: { tv: TvInfo; r: ReturnType<typeof useRemote> }) 
               {it.poster ? <img src={img(it.poster)} alt="" /> : <span className="mv-queue-blank" />}
               <span className="mv-queue-text">
                 <strong>{it.title}</strong>
-                <span className="muted small">{[i === 0 ? "Next" : "", it.subtitle, it.runtimeSec ? runtime(it.runtimeSec) : ""].filter(Boolean).join(" · ")}</span>
+                <span className="muted small">{[i === 0 ? (playing ? "Next" : "First") : "", it.subtitle, it.runtimeSec ? runtime(it.runtimeSec) : ""].filter(Boolean).join(" · ")}</span>
               </span>
               {i > 0 && (
-                <button className="mv-queue-btn" disabled={r.busy} onClick={() => change(() => api.queuePlayNext(tv.displayId, it.at, it.id))} aria-label={`Play ${it.title} next`} title="Play next">
+                <button className="mv-queue-btn" disabled={r.busy} onClick={() => change(() => api.queuePlayNext(tv.displayId, it.at, it.id))} aria-label={`Play ${it.title} ${playing ? "next" : "first"}`} title={playing ? "Play next" : "Play first"}>
                   <IconUp size={16} />
                 </button>
               )}
@@ -358,7 +368,8 @@ function Remote({ tv, vote, variant, notify, reload }: { tv: TvInfo; vote: VoteS
   if (!n)
     return (
       <div className={`mv-remote is-${variant}`}>
-        <p className="muted mv-idle">{tv.online ? `${tv.name} is ready. Pick something to play on it.` : `${tv.name} is offline.`}</p>
+        <p className="muted mv-idle">{!tv.online ? `${tv.name} is offline.` : tv.waiting ? `Nothing on ${tv.name} yet. Add more, then start the queue.` : `${tv.name} is ready. Pick something to play, or add movies to its queue.`}</p>
+        <QueuePanel tv={tv} r={r} />
         <UpNext tv={tv} vote={vote} r={r} />
       </div>
     );
@@ -397,7 +408,7 @@ function MiniBar({ tv, onOpen, notify, reload }: { tv: TvInfo; onOpen: () => voi
       {n?.poster ? <img className="mv-mini-poster" src={img(n.poster)} alt="" /> : <span className="mv-mini-poster blank" />}
       <button className="mv-mini-text" onClick={onOpen}>
         <span className={`mv-now-state ${tvClass(tv)}`}>{n ? `${tvWords(tv)} on ${tv.name}` : tv.name}</span>
-        <strong>{n ? n.title : tv.online ? "Ready" : "Offline"}</strong>
+        <strong>{n ? n.title : tvWords(tv)}</strong>
         {n?.durationSec ? (
           <span className="mv-bar">
             <span style={{ width: `${Math.min(100, (n.positionSec / n.durationSec) * 100)}%` }} />
@@ -1083,8 +1094,10 @@ function Details({ id, tvs, tv, onTv, onOpen, onClose, notify, reload, phone }: 
     if (!item || !target) return;
     setBusy(true);
     try {
+      const idle = !target.now || target.now.state === "error";
       const r = await api.queueAdd(target.displayId, item.id);
-      notify(r.playing ? `Playing ${r.title} on ${target.name}.` : r.added > 1 ? `${r.added} from ${r.title} added to the queue on ${target.name}.` : `${r.title} added to the queue on ${target.name}.`);
+      const what = r.added > 1 ? `${r.added} from ${r.title}` : r.title;
+      notify(idle ? `${what} added to the queue on ${target.name}. Start it from the remote when you're ready.` : `${what} added to the queue on ${target.name}.`);
       await reload();
       onClose();
     } catch (err) {
@@ -1211,11 +1224,16 @@ function Details({ id, tvs, tv, onTv, onOpen, onClose, notify, reload, phone }: 
                     {target.name} starts from the beginning (its player can't pick up at {clock(item.resumeSec)}).
                   </span>
                 )}
-                {target?.now && target.now.state !== "error" && (
+                {target && (
                   <button disabled={busy || !target.online} onClick={() => void addToQueue()}>
                     <IconPlus size={16} /> Add to the queue on {target.name}
                   </button>
                 )}
+                {target && !target.now && target.waiting ? (
+                  <span className="muted small">
+                    Play starts it now on {target.name}, then its queue follows.
+                  </span>
+                ) : null}
                 {target?.now && (
                   <span className="muted small">
                     Play replaces {target.now.title} on {target.name}{target.now.state !== "error" ? "; the queue plays it after" : ""}.

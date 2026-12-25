@@ -182,7 +182,8 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     now: o.now ?? Date.now,
     venueOpen: o.venueOpen ?? (() => bg.venueOpen()),
     setting: () => store.settings.closeStop,
-    stopAll: () => player.stopAll(),
+    // Closing time: what's on stops, and queues lined up for later go too.
+    stopAll: () => (player.clearWaiting(), player.stopAll()),
   });
   const closingTimer = setInterval(() => void closing.tick(), 60_000);
   closingTimer.unref();
@@ -509,6 +510,13 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       const itemId = str(((req.body ?? {}) as Record<string, unknown>).itemId, 200);
       if (!itemId) throw new BadRequest("Pick a movie.");
       res.json({ ok: true, value: await player.enqueue(String(req.params.id), itemId) });
+    }),
+  );
+  admin.post(
+    "/tvs/:id/queue/start",
+    safe(async (req, res) => {
+      needReady();
+      res.json({ ok: true, value: await player.startQueue(String(req.params.id)) });
     }),
   );
   admin.delete(

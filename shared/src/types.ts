@@ -145,6 +145,8 @@ export interface QueueView {
   label: string;
   items: QueueItem[];
   more: number;
+  /** Nothing is playing: the list waits for staff to start it. */
+  waiting?: boolean;
 }
 
 export interface TvInfo {
@@ -169,6 +171,8 @@ export interface TvInfo {
   /** Its player switches audio and subtitles itself (SDK 0.19.0): no new stream needed. */
   tracksNative: boolean;
   now: NowPlaying | null;
+  /** Nothing on, and staff lined up this many to start (the waiting queue). */
+  waiting?: number;
 }
 
 export interface ServerStatus {
