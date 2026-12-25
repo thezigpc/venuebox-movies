@@ -188,9 +188,16 @@ export function deviceProfile(p: TvProfile): Record<string, unknown> {
   };
 }
 
+/**
+ * The default audio: the track the file marks as default (not a commentary), the same in the item's
+ * details and in PlaybackInfo. The server's DefaultAudioStreamIndex comes after: in PlaybackInfo it
+ * can be the Jellyfin user's remembered track (a commentary played once), not what staff were shown.
+ */
 function pickAudio(s: JSource): JStream | undefined {
   const audio = (s.MediaStreams ?? []).filter((m) => m.Type === "Audio");
-  return audio.find((m) => m.Index === s.DefaultAudioStreamIndex) ?? audio.find((m) => m.IsDefault) ?? audio[0];
+  const talk = (m: JStream) => /commentary/i.test(`${m.DisplayTitle ?? ""} ${m.Title ?? ""}`);
+  const byServer = audio.find((m) => m.Index === s.DefaultAudioStreamIndex);
+  return audio.find((m) => m.IsDefault && !talk(m)) ?? (byServer && !talk(byServer) ? byServer : undefined) ?? audio.find((m) => !talk(m)) ?? audio[0];
 }
 
 /** Drops undefined fields (smaller JSON, simpler comparisons). */

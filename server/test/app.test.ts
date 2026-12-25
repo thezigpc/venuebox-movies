@@ -262,6 +262,23 @@ describe("playing", () => {
     }
   });
 
+  test("the default audio is the file's, not the server's remembered commentary: the sheet and the play agree", async () => {
+    const m2 = MOVIES.find((m) => m.Id === "m2")! as { MediaSources: { MediaStreams: Record<string, unknown>[] }[] };
+    const src = structuredClone(m2.MediaSources[0]!) as Record<string, unknown> & { MediaStreams: Record<string, unknown>[] };
+    src.Id = "m9";
+    src.DefaultAudioStreamIndex = 2;
+    src.MediaStreams = src.MediaStreams.map((x) => (x.Index === 2 ? { ...x, Language: "eng", DisplayTitle: "Commentary - English - AAC - Stereo", Title: "Commentary" } : x));
+    jf.movies.push({ ...m2, Id: "m9", Name: "Holiday Movie", MediaSources: [src] });
+    try {
+      const d = await t.api<{ value: ItemDetail }>("GET", "/api/admin/items/m9");
+      assert.equal(d.body.value.tracks?.defaultAudio, 1, "the sheet shows English 5.1 as the default");
+      assert.equal((await play("atv", "m9")).status, 200);
+      assert.equal(new URL(t.tvs.plays.at(-1)!.args.url).searchParams.get("AudioStreamIndex"), "1", "and plays it");
+    } finally {
+      jf.movies = jf.movies.filter((m) => m.Id !== "m9");
+    }
+  });
+
   test("now playing follows the TV; pause, ±30 s, stop; reports to the server", async () => {
     await play("atv", "m2");
     let now = (await state()).tvs.find((x) => x.displayId === "atv")!.now!;

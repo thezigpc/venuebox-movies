@@ -19,9 +19,9 @@ export const hasChoices = (t?: Tracks): t is Tracks => !!t && (t.audio.length > 
 
 export const isDefault = (t: Tracks | undefined, p: Picked) => p.sub == null && (p.audio == null || p.audio === t?.defaultAudio);
 
-/** For the API: only what differs from the defaults. */
-export function toChoice(t: Tracks | undefined, p: Picked): TrackChoice {
-  return { ...(p.audio != null && p.audio !== t?.defaultAudio ? { audioIndex: p.audio } : {}), subtitleIndex: p.sub };
+/** For the API: the audio shown (always: the server's own default may be another track) and the subtitle. */
+export function toChoice(_t: Tracks | undefined, p: Picked): TrackChoice {
+  return { ...(p.audio != null ? { audioIndex: p.audio } : {}), subtitleIndex: p.sub };
 }
 
 const audioName = (a: Track) => `${a.label}${a.default ? " (default)" : ""}`;

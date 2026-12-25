@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.5 (2026-12-25)
+- Fix, the rest of 0.13.4: the default audio came from two places. The sheet used the item's, but a
+  play used PlaybackInfo's, which can be the Jellyfin user's remembered track (the commentary). Now
+  the default is the track the file marks as default (never a commentary) in both, and the staff page
+  always sends the audio track it shows.
+
 ## 0.13.4 (2026-12-25)
 - Fix: a movie the server converts (an MKV on an Apple TV) played the server's own audio pick, such as a
   commentary track Jellyfin remembered, when staff kept the default. The audio is now always named
