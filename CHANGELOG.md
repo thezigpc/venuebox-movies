@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.3 (2026-12-25)
+- The selected TV's queue sits at the top of the movies page, always: empty (how to add one), lined up
+  (Start the queue) or playing (Skip to next). It left the remote.
+- Playing tonight: "+ Queue" on each movie from the library and "Queue all on <TV>" put them in the
+  selected TV's queue, in order. The library id stays on the server; guests and the TV never get it.
+- Play, Start the queue and Skip answer staff within 6 s and finish in the background: a slow start (the
+  server converting, the box closing a cast) can no longer be cut off on the way (the iPad saw a bare 502).
+  The remote shows "Starting…" with the title, then the movie, or why it didn't start (kept 2 minutes).
+- Logged: a start (and Start the queue), how long the server took to have it ready and the box took to
+  play it, a start that failed and why, removing or moving a queued movie.
+
 ## 0.13.2 (2026-12-24)
 - The movie sheet's buttons, tidied: **Play** and **+ Queue** side by side, "Start over from the
   beginning" as a link under Resume, and "Add to a vote" as a quieter full-width button. On a

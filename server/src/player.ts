@@ -128,6 +128,8 @@ interface Session {
   cap1080?: string;
   /** Starting or switching a stream: the poller leaves it alone (it has no current yet). */
   busy?: boolean;
+  /** What is being started while busy with nothing current: shown as "starting". */
+  pending?: { itemId: string; title: string; poster?: string };
   /** Shown for a while after something went wrong. */
   message?: string;
   messageUntil?: number;
@@ -278,6 +280,10 @@ export class Player {
     if (!s) return null;
     const c = s.current;
     if (!c) {
+      if (s.busy) {
+        const p = s.pending;
+        return { itemId: p?.itemId ?? s.originId, title: p?.title ?? s.label, ...(p?.poster ? { poster: p.poster } : {}), state: "starting", positionSec: 0, method: "direct" };
+      }
       if (s.message && (s.messageUntil ?? 0) > this.now()) return { itemId: s.originId, title: s.label, state: "error", positionSec: 0, method: "direct", message: s.message };
       return null;
     }
@@ -305,7 +311,7 @@ export class Player {
   mediaState(displayId: string): "linked" | "starting" | "playing" | "paused" | "error" {
     const s = this.sessions.get(displayId);
     if (!s) return "linked";
-    if (!s.current) return s.message && (s.messageUntil ?? 0) > this.now() ? "error" : "linked";
+    if (!s.current) return s.busy ? "starting" : s.message && (s.messageUntil ?? 0) > this.now() ? "error" : "linked";
     const st = s.current.state;
     return st === "playing" || st === "paused" || st === "starting" || st === "error" ? st : "linked";
   }
@@ -421,6 +427,7 @@ export class Player {
   removeQueued(displayId: string, at: number, id: string): void {
     const { list, s } = this.queued(displayId, at, id);
     list.splice(at, 1);
+    log.info("player", "removed from the queue", { tv: s?.tvName ?? displayId, title: this.cards.get(id)?.title, left: list.length - (s ? s.index + 1 : 0) });
     if (!s && !list.length) this.waiting.delete(displayId);
   }
 
@@ -430,6 +437,7 @@ export class Player {
     list.splice(at, 1);
     list.splice(first, 0, id);
     if (s) s.added = true;
+    log.info("player", "moved up in the queue", { tv: s?.tvName ?? displayId, title: this.cards.get(id)?.title });
   }
 
   /** Staff start the waiting queue: its first plays, the rest follow. */
@@ -458,6 +466,7 @@ export class Player {
       const r = await this.goTo(s, tv, s.index + 1);
       return { title: r.title };
     } catch (err) {
+      log.warn("player", "the next one didn't start", { tv: s.tvName, err: err instanceof Error ? err.message : String(err) });
       if (this.sessions.get(displayId) === s) await this.end(displayId, { emit: true, stopTv: true, message: "The next one didn't start." });
       throw err;
     }
@@ -499,12 +508,15 @@ export class Player {
     }
     this.sessions.set(displayId, s);
     s.busy = true;
+    log.info("player", fromWaiting ? "starting the queue" : "starting", { tv: tv.name, title: q.label, items: s.queue.length });
     try {
       const r = await this.startCurrent(s, tv, opts.resume !== false);
       if (this.waiting.get(displayId) === waiting) this.waiting.delete(displayId);
       return r;
     } catch (err) {
-      if (this.sessions.get(displayId) === s) this.sessions.delete(displayId);
+      log.warn("player", "didn't start", { tv: tv.name, title: s.pending?.title ?? s.label, err: err instanceof Error ? err.message : String(err) });
+      // Shown on the remote for a while (staff may have been told "starting" already).
+      if (this.sessions.get(displayId) === s) this.sessions.set(displayId, { ...s, busy: false, current: null, pending: undefined, message: err instanceof Error ? err.message : "That didn't start.", messageUntil: this.now() + 120_000 });
       throw err;
     } finally {
       s.busy = false;
@@ -528,6 +540,7 @@ export class Player {
     const startAt = !canSeek(tv) ? undefined : o.at != null ? (o.at > 5 ? o.at : undefined) : resume && item.resumeSec && item.resumeSec > 30 ? item.resumeSec : undefined;
     const native = tv.formats?.tracks === true;
     const title = item.kind === "episode" && item.seriesTitle ? `${item.seriesTitle}: ${item.title}` : item.title;
+    s.pending = { itemId: id, title, ...(item.poster ? { poster: item.poster } : {}) };
     // Quality. Staff's 1080p or 720p is a plain cap. Auto sends the best the TV takes, and
     // falls back to 1080p when that can't work: subtitles burned into 4K (the server converts
     // the whole picture, too slowly at 4K), a conversion that can't keep up, or a TV that
@@ -560,17 +573,20 @@ export class Player {
         await drop(pb);
         throw new PlayError(`The media server couldn't get that ready for ${tv.name}: ${w.problem ?? "it didn't answer"}.`, 502);
       }
+      log.info("player", "the server has it ready", { tv: tv.name, title, ok: w.ok, firstMs: w.firstMs, waitedMs: Date.now() - (deadline - READY_BUDGET_MS) });
       if (w.speed != null && w.speed < 1) log.warn("player", "the server converts this slower than it plays", { tv: tv.name, title, speed: w.speed });
     }
     const big = above(1080) && !cap;
     const shrunkTo = cap && above(cap) ? cap : undefined;
     if (shrunkTo) pb = { ...pb, reasons: [`shrunk to ${shrunkTo}p${why ? ` (${why})` : ""}`, ...pb.reasons.filter((r) => !/ is above /.test(r))] };
     const poster = source.tvPosterUrl(id);
+    const askedAt = Date.now();
     const r = await this.o.video.play(tv.id, { url: pb.url, mime: pb.mime, title, ...(poster ? { poster } : {}), ...(pb.startAt ? { startAt: pb.startAt } : {}), ...(pb.tracks ? { tracks: pb.tracks } : {}) });
-    if (!r.ok) log.warn("player", "the TV refused the video", { tv: tv.name, title, reason: r.reason, message: r.message });
+    if (!r.ok) log.warn("player", "the TV refused the video", { tv: tv.name, title, reason: r.reason, message: r.message, boxMs: Date.now() - askedAt });
     if (!r.ok) throw new PlayError(r.message || reasonWords(r.reason) || `${tv.name} didn't take the video${r.reason ? ` (${r.reason})` : ""}.`);
     const now = this.now();
     s.message = undefined;
+    s.pending = undefined;
     s.current = {
       itemId: id,
       title,
@@ -595,7 +611,7 @@ export class Player {
       movedAt: now,
       reportFails: 0,
     };
-    log.info("player", "playing", { tv: tv.name, title, method: pb.session.method, why: pb.reasons.join("; ") || undefined, startAt: pb.startAt, audio: pb.audioIndex, subtitle: pb.subtitleIndex ?? undefined, quality: quality === "auto" ? undefined : quality });
+    log.info("player", "playing", { tv: tv.name, title, boxMs: Date.now() - askedAt, method: pb.session.method, why: pb.reasons.join("; ") || undefined, startAt: pb.startAt, audio: pb.audioIndex, subtitle: pb.subtitleIndex ?? undefined, quality: quality === "auto" ? undefined : quality });
     await source.reportStart(pb.session, { positionSec: pb.startAt ?? 0 }).catch((err) => log.warn("player", "report start failed", { err: String(err) }));
     if (o.emit !== false) this.o.emit("video_started", { tv: tv.name, title });
     return { title, method: pb.session.method, reasons: pb.reasons };

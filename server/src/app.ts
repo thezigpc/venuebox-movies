@@ -8,7 +8,7 @@ import path from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { BarGames } from "@bargames/sdk/server";
 import { adminRouter, createAdminAuth, createJsonStore, serveSpa, type AdminAuth } from "@bargames/gamekit/server";
-import { canDirectPlay, DEFAULT_NAME, isProfileId, normaliseServerUrl, type AdminState, type CatalogMovie, type CatalogSearch, type CatalogStatus, type CertOffer, type ServerStatus, type PublicState, type SetItem, type StaffState, type TestResult, type TrackChoice, type TvBoard } from "@movies/shared";
+import { canDirectPlay, DEFAULT_NAME, isProfileId, normaliseServerUrl, type AdminState, type CatalogMovie, type CatalogSearch, type CatalogStatus, type CertOffer, type ServerStatus, type PublicState, type SetItem, type StaffState, type TestResult, type TonightEntry, type TrackChoice, type TvBoard } from "@movies/shared";
 import { venueName } from "./bargames.js";
 import { CatalogError, sameMovie, TmdbCatalog } from "./catalog.js";
 import { buildScene } from "./scene.js";
@@ -51,6 +51,8 @@ export interface AppOptions {
   venueOpen?: () => Promise<VenueOpenState>;
   /** Tests: how long a TV may say "playing" with no place in the movie. */
   noPictureMs?: number;
+  /** Tests: how long a start may take before staff are answered "starting" (default 6 s). */
+  answerWithinMs?: number;
   /** Tests: a fake TMDB (its fetch and base addresses). */
   tmdb?: { fetch: typeof fetch; base: string; imageBase: string };
 }
@@ -231,7 +233,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       tvs: tvs.map((t) => player.info(t)),
       video: { problem: video.problem(), fake: video.fake },
       vote: vote.staffView(),
-      tonight: store.settings.tonight,
+      tonight: staffTonight(),
       sets: store.settings.sets,
       catalog: catalogStatus(),
       noVideoTvs: (video.others?.() ?? []).map((t) => ({ displayId: t.id, name: t.name })),
@@ -253,6 +255,10 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   }
 
   /** What guests may see: titles and progress on the TVs, and the vote. Never a link. */
+  /** Tonight's list without the library ids (guests, the TV); staff see which can be queued. */
+  const publicTonight = (): TonightEntry[] => store.settings.tonight.map(({ itemId: _id, ...e }) => e);
+  const staffTonight = (): TonightEntry[] => store.settings.tonight.map(({ itemId, ...e }) => ({ ...e, ...(itemId ? { canQueue: true } : {}) }));
+
   function publicState(voter?: string, staff = false): PublicState {
     const playing: PublicState["playing"] = [];
     for (const t of player.cachedTvs()) {
@@ -269,7 +275,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
         ...(left != null && n.state === "playing" ? { endsInSec: left } : {}),
       });
     }
-    return { name: cachedName, playing, tonight: store.settings.tonight, vote: vote.publicView(voter), ...(staff ? { staff: true } : {}) };
+    return { name: cachedName, playing, tonight: publicTonight(), vote: vote.publicView(voter), ...(staff ? { staff: true } : {}) };
   }
 
   /** Runs a test; on a certificate the box doesn't trust, reads it so staff can pin it. */
@@ -457,6 +463,20 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   );
 
   // ---- playing
+  // A start can take a while (the server converting the file, the box closing a cast first). Staff
+  // are answered within a few seconds so nothing on the way (the tunnel, the gateway) cuts the
+  // request: the rest goes on in the background, and the remote shows "starting", then the movie
+  // or what went wrong (the player logs it and keeps the message on the TV).
+  const answerWithin = o.answerWithinMs ?? 6_000;
+  async function soon<T>(displayId: string, work: Promise<T>): Promise<T | { pending: true; title?: string }> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<{ late: true }>((r) => (timer = setTimeout(() => r({ late: true }), answerWithin)));
+    const r = await Promise.race([work.then((value) => ({ value })), late]).finally(() => clearTimeout(timer));
+    if ("value" in r) return r.value;
+    work.catch(() => undefined);
+    const title = player.nowPlaying(displayId)?.title;
+    return { pending: true, ...(title ? { title } : {}) };
+  }
   admin.post(
     "/play",
     safe(async (req, res) => {
@@ -465,7 +485,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       const displayId = str(b.displayId, 200);
       const itemId = str(b.itemId, 200);
       if (!displayId || !itemId) throw new BadRequest("Pick a movie and a TV.");
-      const r = await player.play(displayId, itemId, { resume: b.resume !== false, ...trackChoice(b), ...(isQuality(b.quality) ? { quality: b.quality } : {}) });
+      const r = await soon(displayId, player.play(displayId, itemId, { resume: b.resume !== false, ...trackChoice(b), ...(isQuality(b.quality) ? { quality: b.quality } : {}) }));
       res.json({ ok: true, value: r });
     }),
   );
@@ -474,7 +494,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     safe(async (req, res) => {
       const a = (req.body as { action?: unknown; seconds?: unknown })?.action;
       if (a === "next") {
-        await player.skip(String(req.params.id));
+        await soon(String(req.params.id), player.skip(String(req.params.id)));
         res.json({ ok: true, value: player.nowPlaying(String(req.params.id)) });
         return;
       }
@@ -516,7 +536,31 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     "/tvs/:id/queue/start",
     safe(async (req, res) => {
       needReady();
-      res.json({ ok: true, value: await player.startQueue(String(req.params.id)) });
+      res.json({ ok: true, value: await soon(String(req.params.id), player.startQueue(String(req.params.id))) });
+    }),
+  );
+  // Tonight's list into a TV's queue, in its order: the entries found in the library (ids: some of
+  // them; absent: all). One already in the queue is passed over, not an error.
+  admin.post(
+    "/tvs/:id/queue/tonight",
+    safe(async (req, res) => {
+      needReady();
+      const displayId = String(req.params.id);
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const want = Array.isArray(b.ids) ? new Set(b.ids.filter((x): x is string => typeof x === "string")) : null;
+      const entries = store.settings.tonight.filter((e) => e.itemId && (!want || want.has(e.id)));
+      if (!entries.length) throw new BadRequest(want ? "That one isn't in the library, so it can't go in a queue." : "Nothing on tonight's list is in the library.");
+      let added = 0;
+      const already: string[] = [];
+      for (const e of entries) {
+        try {
+          added += (await player.enqueue(displayId, e.itemId!)).added;
+        } catch (err) {
+          if (err instanceof PlayError && / is already in the queue./.test(err.message)) already.push(e.title);
+          else throw err;
+        }
+      }
+      res.json({ ok: true, value: { added, already } });
     }),
   );
   admin.delete(
@@ -632,7 +676,7 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   // ---- "Playing tonight": typed by staff, shown to guests. Works with no media server.
   const tonightDone = async (res: express.Response) => {
     await store.saveSettings();
-    res.json({ ok: true, value: store.settings.tonight });
+    res.json({ ok: true, value: staffTonight() });
   };
   admin.post(
     "/tonight",
@@ -640,19 +684,20 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       const b = (req.body ?? {}) as Record<string, unknown>;
       if (store.settings.tonight.length >= 30) throw new BadRequest("The list is full: remove one first.");
       const when = str(b.when, 60);
-      // From the library: its title, year and poster (signed path). No id is kept: the list is public.
-      let found: { title: string; year?: number; poster?: string; watch?: CatalogMovie["watch"] } | undefined;
+      // From the library: its title, year and poster (signed path). Its id stays on the server (the
+      // list is public): it lets staff put the entry in a TV's queue.
+      let found: { title: string; year?: number; poster?: string; watch?: CatalogMovie["watch"]; itemId?: string } | undefined;
       if (str(b.itemId, 200)) {
         needReady();
         const it = await source().item(str(b.itemId, 200));
-        found = { title: it.title.slice(0, 120), ...(it.year ? { year: it.year } : {}), ...(it.poster ? { poster: it.poster } : {}) };
+        found = { title: it.title.slice(0, 120), itemId: it.id, ...(it.year ? { year: it.year } : {}), ...(it.poster ? { poster: it.poster } : {}) };
       } else if (b.tmdbId != null) {
         const m = await catalogMovie(b.tmdbId);
         found = { title: m.title, ...(m.year ? { year: m.year } : {}), ...(m.poster ? { poster: m.poster } : {}), ...(m.watch ? { watch: m.watch } : {}) };
       }
       const title = found?.title ?? str(b.title, 120);
       if (!title) throw new BadRequest("Type the movie's name.");
-      store.settings.tonight.push({ id: randomUUID(), title, ...(found?.year ? { year: found.year } : {}), ...(found?.poster ? { poster: found.poster } : {}), ...(found?.watch ? { watch: found.watch } : {}), ...(when ? { when } : {}), onNow: b.onNow === true });
+      store.settings.tonight.push({ id: randomUUID(), title, ...(found?.year ? { year: found.year } : {}), ...(found?.poster ? { poster: found.poster } : {}), ...(found?.watch ? { watch: found.watch } : {}), ...(found?.itemId ? { itemId: found.itemId } : {}), ...(when ? { when } : {}), onNow: b.onNow === true });
       await tonightDone(res);
     }),
   );

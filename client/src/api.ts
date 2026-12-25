@@ -78,7 +78,7 @@ export const api = {
   search: (q: string) => v(request<{ value: Card[] }>("GET", `/api/admin/search?q=${encodeURIComponent(q)}`)),
   item: (id: string) => v(request<{ value: ItemWithFit }>("GET", `/api/admin/items/${encodeURIComponent(id)}`)),
   play: (displayId: string, itemId: string, resume: boolean, tracks: TrackChoice = {}, quality: Quality = "auto") =>
-    v(request<{ value: { title: string; method: "direct" | "transcode"; reasons: string[] } }>("POST", "/api/admin/play", { displayId, itemId, resume, ...tracks, quality })),
+    v(request<{ value: { title?: string; pending?: true; method?: "direct" | "transcode"; reasons?: string[] } }>("POST", "/api/admin/play", { displayId, itemId, resume, ...tracks, quality })),
   quality: (displayId: string, quality: Quality) => request<{ value: NowPlaying | null }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/quality`, { quality }),
   tracks: (displayId: string, choice: TrackChoice) => request<{ value: NowPlaying | null; inPlace: boolean }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/tracks`, choice),
   control: (displayId: string, action: ControlAction) => request("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/control`, { action }),
@@ -89,7 +89,8 @@ export const api = {
   queue: (displayId: string) => v(request<{ value: QueueView }>("GET", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue`)),
   queueAdd: (displayId: string, itemId: string) => v(request<{ value: { title: string; added: number; playing: boolean } }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue`, { itemId })),
   queueRemove: (displayId: string, at: number, id: string) => v(request<{ value: QueueView }>("DELETE", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue/${at}?id=${encodeURIComponent(id)}`)),
-  queueStart: (displayId: string) => v(request<{ value: { title: string } }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue/start`, {})),
+  queueStart: (displayId: string) => v(request<{ value: { title?: string; pending?: true } }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue/start`, {})),
+  queueTonight: (displayId: string, ids?: string[]) => v(request<{ value: { added: number; already: string[] } }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue/tonight`, ids ? { ids } : {})),
   queuePlayNext: (displayId: string, at: number, id: string) => v(request<{ value: QueueView }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue/${at}/next`, { id })),
 
   // The guest page (no sign-in).

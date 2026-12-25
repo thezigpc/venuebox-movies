@@ -242,7 +242,10 @@ describe("playing", () => {
     const r = await play("atv", "m2");
     assert.equal(r.status, 409);
     assert.equal(r.body.error, "Another app is on that TV.");
-    assert.equal((await state()).tvs.find((x) => x.displayId === "atv")!.now, null);
+    // The reason stays on the remote for a while (staff may only have been told "starting").
+    const now = (await state()).tvs.find((x) => x.displayId === "atv")!.now!;
+    assert.deepEqual([now.state, now.message], ["error", "Another app is on that TV."]);
+    assert.ok(lines.some((l) => /didn't start/.test(l)), "the failed start is logged");
   });
 
   test("now playing follows the TV; pause, ±30 s, stop; reports to the server", async () => {
@@ -883,6 +886,51 @@ describe("a TV's queue", () => {
   const now = async (tv: string) => (await state()).tvs.find((x) => x.displayId === tv)!.now;
   const skip = (tv: string) => t.api<{ error?: string }>("POST", `/api/admin/tvs/${tv}/control`, { action: "next" });
   const last = () => t.tvs.plays.at(-1)!.args;
+
+  test("a slow start answers staff at once: the remote shows Starting…, then the movie or why not", async () => {
+    const s = await startApp({ answerWithinMs: 30 });
+    try {
+      await connect(s, jf);
+      let release!: () => void;
+      const play = s.tvs.play.bind(s.tvs);
+      s.tvs.play = async (id, args) => (await new Promise<void>((r) => (release = r)), play(id, args));
+      await s.api("POST", "/api/admin/tvs/atv/queue", { itemId: "m2" });
+      const r = await s.api<{ value: { pending?: boolean; title?: string } }>("POST", "/api/admin/tvs/atv/queue/start");
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body.value, { pending: true, title: "Plain Movie" });
+      const nowOf = async () => (await s.api<StaffState>("GET", "/api/admin/state")).body.tvs.find((x) => x.displayId === "atv")!.now;
+      assert.deepEqual([(await nowOf())?.state, (await nowOf())?.title], ["starting", "Plain Movie"]);
+      release();
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal((await nowOf())?.state, "starting", "handed to the TV");
+      assert.equal(s.tvs.plays.length, 1);
+      // A slow start that fails: the reason stays on the remote.
+      s.tvs.playAnswer = { ok: false, reason: "error", message: "The TV said no." };
+      const p = await s.api<{ value: { pending?: boolean } }>("POST", "/api/admin/play", { displayId: "atv", itemId: "m1" });
+      assert.equal(p.body.value.pending, true);
+      release();
+      await new Promise((r) => setTimeout(r, 50));
+      assert.deepEqual([(await nowOf())?.state, (await nowOf())?.message], ["error", "The TV said no."]);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test("tonight's list into a TV's queue: library entries in order, the ids never shown to guests", async () => {
+    for (const itemId of ["m2", "m1"]) await t.api("POST", "/api/admin/tonight", { itemId });
+    await t.api("POST", "/api/admin/tonight", { title: "Typed Movie" });
+    const st = await state();
+    assert.deepEqual(st.tonight.map((e) => [e.title, !!e.canQueue]), [["Plain Movie", true], ["Big Movie", true], ["Typed Movie", false]]);
+    const pub = await (await fetch(`${t.url}/api/public/state`)).text();
+    assert.ok(!pub.includes('"m2"') && !pub.includes("itemId") && !pub.includes("canQueue"), "no library ids for guests");
+    const one = await t.api<{ value: { added: number; already: string[] } }>("POST", "/api/admin/tvs/atv/queue/tonight", { ids: [st.tonight[1]!.id] });
+    assert.deepEqual(one.body.value, { added: 1, already: [] });
+    const all = await t.api<{ value: { added: number; already: string[] } }>("POST", "/api/admin/tvs/atv/queue/tonight", {});
+    assert.deepEqual(all.body.value, { added: 1, already: ["Big Movie"] });
+    assert.deepEqual((await queue("atv")).items.map((i) => i.id), ["m1", "m2"]);
+    assert.equal(t.tvs.plays.length, 0, "nothing plays by itself");
+    assert.equal((await t.api("POST", "/api/admin/tvs/atv/queue/tonight", { ids: [st.tonight[2]!.id] })).status, 400, "a typed one can't be queued");
+  });
 
   test("a TV with nothing on: the queue is built first and waits for Start", async () => {
     const r = await add("atv", "m2");

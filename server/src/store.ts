@@ -32,7 +32,8 @@ export interface Settings {
   serverVersion: string;
   tvs: Record<string, TvSettings>;
   /** "Playing tonight", typed by staff for the guest page. */
-  tonight: TonightEntry[];
+  /** itemId: the library item it was found as. Kept here only: never sent to a page. */
+  tonight: (TonightEntry & { itemId?: string })[];
   /** Stop what's on the TVs this long after closing time (the venue's business hours). */
   closeStop: CloseStop;
   /** Sets of movies staff saved for another night's vote. */

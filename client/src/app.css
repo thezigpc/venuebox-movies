@@ -414,6 +414,42 @@
   border-radius: 12px;
   background: var(--bg);
 }
+.mv-queue.is-bar {
+  margin: 0 16px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.mv-queue-hint {
+  display: block;
+  font-weight: 400;
+  white-space: normal;
+}
+.mv-queue.is-bar .mv-queue-head > button:not(.mv-queue-toggle) {
+  white-space: nowrap;
+}
+.mv-queue.is-bar .mv-queue-toggle {
+  min-width: 0;
+}
+.mv-queue-short {
+  display: none;
+}
+@media (max-width: 519px) {
+  .mv-queue-short {
+    display: inline;
+  }
+}
+span.mv-queue-toggle {
+  display: block;
+  white-space: normal;
+  padding: 6px 0;
+}
+.mv-tonight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 .mv-queue-head {
   display: flex;
   align-items: center;
@@ -1498,4 +1534,17 @@
   font-size: 3vh;
   font-weight: 700;
   text-align: center;
+}
+
+/* Phone: tonight's rows put their buttons on a second line, under the title. */
+@media (max-width: 519px) {
+  .mv-tonight .mv-listrow {
+    flex-wrap: wrap;
+  }
+  .mv-tonight .mv-listrow-text {
+    flex: 1 1 calc(100% - 60px);
+  }
+  .mv-tonight .mv-listrow .mv-pill:first-of-type {
+    margin-left: 44px;
+  }
 }

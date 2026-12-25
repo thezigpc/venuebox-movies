@@ -228,6 +228,8 @@ export interface TonightEntry {
   poster?: string;
   /** Found in the movie catalog (TMDB): where it can be played. */
   watch?: WatchInfo;
+  /** Staff only: it's in the library, so it can go in a TV's queue. */
+  canQueue?: boolean;
 }
 
 /** One movie in a set: from the media server (itemId) or typed in by staff (manual). */

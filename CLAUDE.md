@@ -44,7 +44,10 @@ doubletake or screen capture for movies.
     `startQueue` / `POST …/queue/start`, taken in by any `begin`, cleared at closing), `queueView`, `removeQueued` /
     `playNextQueued` (by place and id: a moved queue answers 409), `skip` (control "next"; shares
     `goTo` with the TV remote's next). Routes `/api/admin/tvs/:id/queue[/:at[/next]]`.
-    `NowPlaying.queueLeft`; `QueuePanel` in StaffPage.
+    `NowPlaying.queueLeft`; `QueueBar` (top of the movies page, 0.13.3) in StaffPage.
+  - 0.13.3: `soon()` in app.ts answers play/queue start/next within 6 s (`answerWithinMs`), the rest in the
+    background; `Session.pending` shows "starting"; a failed start keeps its message. Tonight entries keep
+    `itemId` server-side only (`publicTonight`/`staffTonight`, `canQueue`); `POST …/queue/tonight`.
 - `server/src/media.ts`: media_list / media_play / media_stop and status.media.targets.
 - `server/src/app.ts`: the HTTP API; `posters.ts`: signed poster links through the app.
 - `server/src/vote.ts`: the guest vote (in memory): options from the library or typed, the

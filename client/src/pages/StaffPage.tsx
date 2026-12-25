@@ -296,9 +296,15 @@ function UpNext({ tv, vote, r }: { tv: TvInfo; vote: VoteStaff; r: ReturnType<ty
 }
 
 /**
- * A TV's queue. While something plays: what comes after it, with Skip to next. With nothing on:
- * the list staff lined up, with Start the queue. Open it to remove one or move one up.
+ * The selected TV's queue, at the top of the movies page, always there. While something plays:
+ * what comes after it, with Skip to next. With nothing on: the list staff lined up, with Start the
+ * queue. Empty: how to add one. Open it to remove one or move one up.
  */
+function QueueBar({ tv, notify, reload }: { tv: TvInfo; notify: Notify; reload: () => Promise<void> }) {
+  const r = useRemote(tv, notify, reload);
+  return <QueuePanel key={tv.displayId} tv={tv} r={r} />;
+}
+
 function QueuePanel({ tv, r }: { tv: TvInfo; r: ReturnType<typeof useRemote> }) {
   const n = tv.now;
   const playing = !!n && n.state !== "error";
@@ -309,26 +315,34 @@ function QueuePanel({ tv, r }: { tv: TvInfo; r: ReturnType<typeof useRemote> }) 
   useEffect(() => {
     if (open && left) void load();
   }, [open, load, n?.itemId, left, playing]);
-  if (!left) return null;
   const change = (fn: () => Promise<QueueView>) => void r.run(async () => setQ(await fn()));
   return (
-    <div className="mv-queue">
+    <div className="mv-queue is-bar">
       <div className="mv-queue-head">
-        <button className="mv-queue-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          {open ? <IconUp size={16} /> : <IconDown size={16} />} Queue · {left} {playing ? "waiting" : "ready"}
-        </button>
+        {left ? (
+          <button className="mv-queue-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            {open ? <IconUp size={16} /> : <IconDown size={16} />} <span className="mv-on-tv">{tv.name}'s queue</span><span className="mv-queue-short">Queue</span> · {left} {playing ? "up next" : left === 1 ? "movie" : "movies"}
+          </button>
+        ) : (
+          <span className="mv-queue-toggle">
+            {tv.name}'s queue is empty
+            <span className="muted small mv-queue-hint">Open a movie and tap + Queue to add it.</span>
+          </span>
+        )}
         {playing ? (
+          left > 0 && (
           <button disabled={r.busy || n!.state === "starting"} onClick={() => void r.control("next")}>
             Skip to next
           </button>
+          )
         ) : (
-          <button className="primary" disabled={r.busy || !tv.online} onClick={() => void r.run(() => api.queueStart(tv.displayId), "The queue didn't start.")}>
+          <button className="primary" disabled={r.busy || !tv.online || !left} onClick={() => void r.run(() => api.queueStart(tv.displayId), "The queue didn't start.")}>
             <IconPlay size={16} /> Start the queue
           </button>
         )}
       </div>
-      {open && !q && <p className="muted small">Loading…</p>}
-      {open && q && (
+      {open && left > 0 && !q && <p className="muted small">Loading…</p>}
+      {open && left > 0 && q && (
         <ol className="mv-queue-list">
           {q.items.map((it, i) => (
             <li key={`${it.at}-${it.id}`}>
@@ -368,8 +382,7 @@ function Remote({ tv, vote, variant, notify, reload }: { tv: TvInfo; vote: VoteS
   if (!n)
     return (
       <div className={`mv-remote is-${variant}`}>
-        <p className="muted mv-idle">{!tv.online ? `${tv.name} is offline.` : tv.waiting ? `Nothing on ${tv.name} yet. Add more, then start the queue.` : `${tv.name} is ready. Pick something to play, or add movies to its queue.`}</p>
-        <QueuePanel tv={tv} r={r} />
+        <p className="muted mv-idle">{!tv.online ? `${tv.name} is offline.` : tv.waiting ? `Nothing on ${tv.name} yet. Start its queue at the top of the movies.` : `${tv.name} is ready. Pick something to play, or add movies to its queue.`}</p>
         <UpNext tv={tv} vote={vote} r={r} />
       </div>
     );
@@ -388,7 +401,6 @@ function Remote({ tv, vote, variant, notify, reload }: { tv: TvInfo; vote: VoteS
       </div>
       <Scrubber tv={tv} onSeek={(s) => void r.seek(s)} disabled={r.busy || n.state === "error"} />
       <Transport tv={tv} r={r} big={variant === "full"} />
-      <QueuePanel tv={tv} r={r} />
       <TrackButtons tv={tv} notify={notify} reload={reload} />
       <QualityButton tv={tv} notify={notify} reload={reload} />
       <UpNext tv={tv} vote={vote} r={r} />
@@ -989,8 +1001,19 @@ function VoteSheet({ state, selectedTv, onClose, notify, reload }: { state: Staf
 }
 
 /** "Playing tonight", typed by staff for the guest page. */
-function Tonight({ state, notify, reload }: { state: StaffState; notify: Notify; reload: () => Promise<void> }) {
+function Tonight({ state, tv, notify, reload }: { state: StaffState; tv?: TvInfo; notify: Notify; reload: () => Promise<void> }) {
   const r = useRemote(undefined, notify, reload);
+  // Library entries go in the selected TV's queue (typed ones and catalog finds can't play).
+  const queueable = state.ready && tv ? state.tonight.filter((e) => e.canQueue) : [];
+  const toQueue = (ids?: string[]) =>
+    tv &&
+    void r.run(async () => {
+      const v = await api.queueTonight(tv.displayId, ids);
+      const idle = !tv.now || tv.now.state === "error";
+      const said = v.added ? `${v.added === 1 ? "1 movie" : `${v.added} movies`} added to the queue on ${tv.name}.${idle ? " Start the queue at the top of the movies." : ""}` : "";
+      const skipped = v.already.length ? `Already in the queue: ${v.already.join(", ")}.` : "";
+      notify([said, skipped].filter(Boolean).join(" ") || "Nothing to add.");
+    });
   const [title, setTitle] = useState("");
   const [when, setWhen] = useState("");
   const add = (e: FormEvent) => {
@@ -1009,7 +1032,14 @@ function Tonight({ state, notify, reload }: { state: StaffState; notify: Notify;
   const searchable = state.ready || state.catalog.on;
   return (
     <section className="mv-tonight">
-      <h2 className="mv-h">Playing tonight (shown to guests)</h2>
+      <div className="mv-tonight-head">
+        <h2 className="mv-h">Playing tonight (shown to guests)</h2>
+        {queueable.length > 1 && tv && (
+          <button className="small" disabled={r.busy} onClick={() => toQueue()}>
+            <IconPlus size={14} /> Queue all on {tv.name}
+          </button>
+        )}
+      </div>
       {!state.tonight.length && <p className="muted">Nothing listed. {state.ready ? "Search the library or type" : searchable ? "Search or type" : "Type"} what's on tonight and guests see it on the guest page.</p>}
       {state.tonight.map((e) => (
         <div key={e.id} className="mv-listrow">
@@ -1019,6 +1049,11 @@ function Tonight({ state, notify, reload }: { state: StaffState; notify: Notify;
             {(e.year || e.when) && <span className="muted small">{[e.year, e.when].filter(Boolean).join(" · ")}</span>}
             <WatchNote watch={e.watch} />
           </span>
+          {e.canQueue && queueable.length > 0 && tv && (
+            <button className="mv-pill" disabled={r.busy} onClick={() => toQueue([e.id])} aria-label={`Add ${e.title} to the queue on ${tv.name}`}>
+              + Queue
+            </button>
+          )}
           <button aria-pressed={e.onNow} className={`mv-pill${e.onNow ? " is-on" : ""}`} disabled={r.busy} onClick={() => void r.run(() => api.tonightSet(e.id, { onNow: !e.onNow }))}>
             {e.onNow ? "On now" : "Mark on now"}
           </button>
@@ -1068,7 +1103,8 @@ function Details({ id, tvs, tv, onTv, onOpen, onClose, notify, reload, phone }: 
     setBusy(true);
     try {
       const r = await api.play(target.displayId, item.id, resume, tracks ? toChoice(tracks, picked) : {}, quality);
-      notify(`Playing ${r.title} on ${target.name}.`);
+      // A slow start answers "pending": the remote shows Starting…, then the movie or what went wrong.
+      notify(r.pending ? `Starting ${r.title ?? item.title} on ${target.name}…` : `Playing ${r.title ?? item.title} on ${target.name}.`);
       await reload();
       onClose();
     } catch (err) {
@@ -1097,7 +1133,7 @@ function Details({ id, tvs, tv, onTv, onOpen, onClose, notify, reload, phone }: 
       const idle = !target.now || target.now.state === "error";
       const r = await api.queueAdd(target.displayId, item.id);
       const what = r.added > 1 ? `${r.added} from ${r.title}` : r.title;
-      notify(idle ? `${what} added to the queue on ${target.name}. Start it from the remote when you're ready.` : `${what} added to the queue on ${target.name}.`);
+      notify(idle ? `${what} added to the queue on ${target.name}. Start the queue at the top of the movies when you're ready.` : `${what} added to the queue on ${target.name}.`);
       await reload();
       onClose();
     } catch (err) {
@@ -1395,8 +1431,9 @@ function Shell({ state, name, notify, reload, signOut }: { state: StaffState; na
             </button>
           </p>
         )}
+        {state.ready && tv && <QueueBar tv={tv} notify={notify} reload={reload} />}
         {state.ready && <Browse onOpen={openCard} notify={notify} />}
-        <Tonight state={state} notify={notify} reload={reload} />
+        <Tonight state={state} tv={tv} notify={notify} reload={reload} />
         <p className="muted small pad">
           Guests see what's on and vote on <a href={bgUrl("/")}>the guest page</a>.
         </p>
