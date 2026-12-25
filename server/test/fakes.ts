@@ -79,6 +79,8 @@ export interface FakeJellyfin {
   reports: { kind: string; body: J }[];
   serverId: string;
   isAdmin: boolean;
+  /** Without a mediaSourceId, the audio the server picks itself (a remembered track), else the default. */
+  ownAudioPick?: number;
   /** Slows PlaybackInfo down (ms), to test what happens meanwhile. */
   playbackDelayMs: number;
   /** This server's movies (a test may add some or take some away). */
@@ -187,7 +189,7 @@ export async function fakeJellyfin(o: { basePath?: string; tls?: boolean } = {})
         const msid = u.searchParams.get("mediaSourceId");
         const qAudio = Number(u.searchParams.get("audioStreamIndex") ?? NaN);
         const qSub = Number(u.searchParams.get("subtitleStreamIndex") ?? NaN);
-        const audioIdx = msid && Number.isFinite(qAudio) ? qAudio : Number(src.DefaultAudioStreamIndex ?? 1);
+        const audioIdx = msid && Number.isFinite(qAudio) ? qAudio : Number(msid ? src.DefaultAudioStreamIndex ?? 1 : jf.ownAudioPick ?? src.DefaultAudioStreamIndex ?? 1);
         const subIdx: number | null = msid ? (Number.isFinite(qSub) && qSub >= 0 ? qSub : null) : 2;
         return json({
           PlaySessionId: `ps-${pb[1]}-${jf.requests.length}`,

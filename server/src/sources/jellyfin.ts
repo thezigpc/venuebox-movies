@@ -538,12 +538,13 @@ export class JellyfinSource implements MediaSource {
     // Other TVs pick the default track themselves, so a choice means the server's HLS.
     const burn = sub ? (native ? sub.IsTextSubtitleStream !== true && (!fitsAsIs || sub.IsExternal === true) : true) : false;
     const viaHls = burn || (audioIndex != null && (!native || !fitsAsIs));
-    if (first && viaHls) {
-      info = await this.playbackInfo(id, tv, false, { mediaSourceId: first.Id, audioIndex, subtitleIndex: burn ? (subtitleIndex as number) : -1 });
-    } else if (first?.SupportsDirectPlay && !first.TranscodingUrl && !fitsAsIs) {
-      // The server would send the file as it is, but our own check says this TV can't play it
-      // (an MKV on an Apple TV, 4K turned off): ask again for its HLS.
-      info = await this.playbackInfo(id, tv, false);
+    // Converted, the audio is always named: staff's pick, or the default staff saw. Left out, the
+    // server takes its own pick (the user's remembered track, say: a commentary), not the default.
+    const wantAudio = find("Audio", opts.audioIndex) ? opts.audioIndex! : defAudio;
+    if (first && (viaHls || !fitsAsIs)) {
+      // A choice, or a file this TV can't play as it is (an MKV on an Apple TV, 4K turned off,
+      // or the server converting anyway): its HLS, with the tracks spelled out.
+      info = await this.playbackInfo(id, tv, false, { mediaSourceId: first.Id, ...(wantAudio != null ? { audioIndex: wantAudio } : {}), subtitleIndex: burn ? (subtitleIndex as number) : -1 });
     }
     if (info.ErrorCode) {
       const why: Record<string, string> = {
@@ -593,6 +594,7 @@ export class JellyfinSource implements MediaSource {
     if (!/[?&](api_key|ApiKey)=/i.test(path)) path += `${path.includes("?") ? "&" : "?"}api_key=${encodeURIComponent(auth.token)}`;
     const serverReasons = transcodeReasons(src, path).filter((r) => r !== "DirectPlayError");
     const picked = [...(audioIndex != null ? ["another audio track"] : []), ...(burned != null ? ["subtitles burned in"] : [])];
+    if (wantAudio != null && Number.isFinite(usedAudio) && usedAudio !== wantAudio) log.warn("jellyfin", "the server took another audio track", { item: id, asked: wantAudio, got: usedAudio });
     const audioOn = Number.isFinite(usedAudio) ? usedAudio : defAudio;
     // Native: a text subtitle is a side file on top of the converted picture.
     const subOn = burned ?? (native && sub && sub.IsTextSubtitleStream === true ? subtitleIndex : null);

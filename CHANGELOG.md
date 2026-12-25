@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.4 (2026-12-25)
+- Fix: a movie the server converts (an MKV on an Apple TV) played the server's own audio pick, such as a
+  commentary track Jellyfin remembered, when staff kept the default. The audio is now always named
+  to Jellyfin when it converts: staff's pick, or the default shown on the sheet. Logged if the server
+  takes another one anyway.
+
 ## 0.13.3 (2026-12-25)
 - The selected TV's queue sits at the top of the movies page, always: empty (how to add one), lined up
   (Start the queue) or playing (Skip to next). It left the remote.

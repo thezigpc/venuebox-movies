@@ -248,6 +248,20 @@ describe("playing", () => {
     assert.ok(lines.some((l) => /didn't start/.test(l)), "the failed start is logged");
   });
 
+  test("a converted movie plays the audio staff saw, not the server's own pick (a remembered commentary)", async () => {
+    jf.ownAudioPick = 2;
+    try {
+      const r = await play("atv", "m2");
+      assert.equal(r.status, 200);
+      const url = new URL(t.tvs.plays.at(-1)!.args.url);
+      assert.equal(url.searchParams.get("AudioStreamIndex"), "1", "the default English 5.1, named");
+      assert.equal(url.searchParams.get("SubtitleStreamIndex"), null, "no subtitle burned in");
+      assert.equal((await state()).tvs.find((x) => x.displayId === "atv")!.now!.audioIndex, 1);
+    } finally {
+      jf.ownAudioPick = undefined;
+    }
+  });
+
   test("now playing follows the TV; pause, ±30 s, stop; reports to the server", async () => {
     await play("atv", "m2");
     let now = (await state()).tvs.find((x) => x.displayId === "atv")!.now!;
