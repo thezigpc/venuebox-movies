@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0 (2026-12-24)
+- **A queue for each TV.** In a movie's sheet, "Add to the queue on <TV>" puts it after what's
+  playing (a series adds its episodes from the next one up; a collection, its movies). A TV with
+  nothing on plays it straight away. The remote shows "Queue · N waiting" with **Skip to next**;
+  open it to see what's coming, move one up to play next, or take one out. The queue plays on by
+  itself only through what staff put in it. Up to 200 waiting per TV.
+
 ## 0.12.0 (2026-12-24)
 - **The TV page on a Roku** (SDK 0.36.0, box 0.56.0): Movies' TV page as a native scene
   (`routes.scene` "/tv.json") the Venuebox Roku app draws itself. It shows the vote (1 to 8

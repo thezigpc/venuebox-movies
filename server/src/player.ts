@@ -4,7 +4,7 @@
 // so its "now playing" and resume points stay right. Emits video_started / video_stopped,
 // with the TV's name and the title only: never a link.
 
-import { audioTrackId, effectiveProfile, profileFor, subtitleTrackId, trackIndexOf, type ItemDetail, type NowPlaying, type Quality, type TrackChoice, type Tracks, type TvInfo, type TvProfile, type TvProfileId, type TvState } from "@movies/shared";
+import { audioTrackId, effectiveProfile, profileFor, subtitleTrackId, trackIndexOf, type ItemDetail, type NowPlaying, type Quality, type QueueItem, type QueueView, type TrackChoice, type Tracks, type TvInfo, type TvProfile, type TvProfileId, type TvState } from "@movies/shared";
 import type { WarmResult } from "./warm.js";
 import { log } from "./log.js";
 import type { MediaSource, PlaySession, Playback } from "./sources/types.js";
@@ -115,6 +115,8 @@ interface Session {
   label: string;
   queue: string[];
   index: number;
+  /** Staff added to the queue: it's no longer only the series or set it started with. */
+  added?: boolean;
   current: Current | null;
   /** Audio and subtitles staff chose (absent: the defaults, no subtitles). */
   prefs?: TrackPrefs;
@@ -154,6 +156,9 @@ export interface PlayerOptions {
  * staff must have an answer in words before that.
  */
 const READY_BUDGET_MS = 48_000;
+
+/** Items a TV's queue may hold from the one playing on. */
+const MAX_QUEUE = 200;
 
 /**
  * A video left on. The box (0.34.0) stops a TV whose video made no progress for 2 hours, or
@@ -285,7 +290,7 @@ export class Player {
       positionSec: Math.round(c.position),
       ...(c.durationSec ? { durationSec: c.durationSec } : {}),
       method: c.session.method,
-      ...(left > 0 ? { upNext: `${left} more from ${s.label}` } : {}),
+      ...(left > 0 ? { upNext: s.added ? `${left} more in the queue` : `${left} more from ${s.label}`, queueLeft: left } : {}),
       ...(s.message ? { message: s.message } : {}),
       ...(c.tracks ? { tracks: c.tracks } : {}),
       ...(c.audioIndex != null ? { audioIndex: c.audioIndex } : {}),
@@ -323,6 +328,109 @@ export class Player {
     if (ids.length === 1) return this.play(displayId, ids[0]!, opts);
     if (!ids.length) throw new PlayError("There's nothing to play in that.");
     return this.begin(displayId, ids[0]!, async () => ({ ids: [...ids], label }), opts);
+  }
+
+  // ---------------------------------------------------------------- the queue
+
+  /** Titles and posters for the queue view, looked up once per item. */
+  private cards = new Map<string, Omit<QueueItem, "at" | "id">>();
+
+  /**
+   * Adds a movie (a series: its episodes from the next one up; a collection: its movies) to the
+   * end of a TV's queue. A TV with nothing on plays it now: staff asked for it on that TV.
+   */
+  async enqueue(displayId: string, itemId: string): Promise<{ title: string; added: number; playing: boolean }> {
+    const s = this.sessions.get(displayId);
+    if (!s || (!s.current && !s.busy)) {
+      const r = await this.play(displayId, itemId, { resume: true });
+      return { title: r.title, added: 1, playing: true };
+    }
+    const q = await this.o.source().queue(itemId);
+    if (this.sessions.get(displayId) !== s) throw new PlayError("That TV just stopped: try again.");
+    const there = new Set(s.queue.slice(s.index));
+    const ids = q.ids.filter((id) => !there.has(id));
+    if (!q.ids.length) throw new PlayError("There's nothing to play in that.");
+    if (!ids.length) throw new PlayError(`${q.label || "That"} is already in the queue.`);
+    if (s.queue.length - s.index + ids.length > MAX_QUEUE) throw new PlayError(`The queue holds up to ${MAX_QUEUE}: remove something first.`);
+    s.queue.push(...ids);
+    s.added = true;
+    log.info("player", "added to the queue", { tv: s.tvName, title: q.label, items: ids.length });
+    return { title: q.label, added: ids.length, playing: false };
+  }
+
+  /** What waits after the item playing on a TV, with titles (the first `limit`). */
+  async queueView(displayId: string, limit = 25): Promise<QueueView> {
+    const s = this.sessions.get(displayId);
+    if (!s) return { label: "", items: [], more: 0 };
+    const from = s.index + 1;
+    const ids = s.queue.slice(from, from + limit);
+    const items = await Promise.all(ids.map(async (id, i) => ({ at: from + i, id, ...(await this.card(id)) })));
+    return { label: s.added ? "Queue" : s.label, items, more: Math.max(0, s.queue.length - from - limit) };
+  }
+
+  private async card(id: string): Promise<Omit<QueueItem, "at" | "id">> {
+    const known = this.cards.get(id);
+    if (known) return known;
+    try {
+      const it = await this.o.source().item(id);
+      const c = { title: it.title, ...(it.subtitle ? { subtitle: it.subtitle } : {}), ...(it.poster ? { poster: it.poster } : {}), ...(it.runtimeSec ? { runtimeSec: it.runtimeSec } : {}) };
+      if (this.cards.size >= 500) this.cards.clear();
+      this.cards.set(id, c);
+      return c;
+    } catch {
+      return { title: "Not found on the server" };
+    }
+  }
+
+  /** The queued item at `at` (checked against its id: the queue may have moved on). */
+  private queued(displayId: string, at: number, id: string): Session {
+    const s = this.sessions.get(displayId);
+    if (!s || at <= s.index || s.queue[at] !== id) throw new PlayError("The queue changed: look at it again.");
+    return s;
+  }
+
+  removeQueued(displayId: string, at: number, id: string): void {
+    const s = this.queued(displayId, at, id);
+    s.queue.splice(at, 1);
+  }
+
+  /** Moves a queued item up to play right after this one. */
+  playNextQueued(displayId: string, at: number, id: string): void {
+    const s = this.queued(displayId, at, id);
+    s.queue.splice(at, 1);
+    s.queue.splice(s.index + 1, 0, id);
+    s.added = true;
+  }
+
+  /** Staff skip to the next item in the queue. */
+  async skip(displayId: string): Promise<{ title: string }> {
+    const s = this.sessions.get(displayId);
+    if (!s || (!s.current && !s.busy)) throw new PlayError("Nothing is playing on that TV.");
+    if (s.busy) throw new PlayError("That TV is still switching: try again in a moment.");
+    if (s.index + 1 >= s.queue.length) throw new PlayError("Nothing is waiting after this.");
+    const tv = (await this.tvs()).find((t) => t.id === displayId) ?? (await this.tvs(true)).find((t) => t.id === displayId);
+    if (!tv) throw new PlayError("The box doesn't know that TV any more.", 404);
+    log.info("player", "skip to the next in the queue", { tv: s.tvName });
+    try {
+      const r = await this.goTo(s, tv, s.index + 1);
+      return { title: r.title };
+    } catch (err) {
+      if (this.sessions.get(displayId) === s) await this.end(displayId, { emit: true, stopTv: true, message: "The next one didn't start." });
+      throw err;
+    }
+  }
+
+  /** Stops reporting the item on and starts the queue's item `to` from the beginning. */
+  private async goTo(s: Session, tv: VideoTv, to: number) {
+    s.busy = true;
+    try {
+      if (s.current) await this.report("stop", s.current);
+      s.current = null;
+      s.index = to;
+      return await this.startCurrent(s, tv, false, { at: 0, emit: true });
+    } finally {
+      s.busy = false;
+    }
   }
 
   private async begin(displayId: string, itemId: string, queue: () => Promise<{ ids: string[]; label: string }>, opts: PlayOptions): Promise<{ title: string; method: "direct" | "transcode"; reasons: string[] }> {
@@ -606,17 +714,7 @@ export class Player {
           continue;
         }
         log.info("player", `${a} asked on the TV`, { tv: s.tvName });
-        s.busy = true;
-        try {
-          await this.report("stop", c);
-          s.current = null;
-          s.index = to;
-          await this.startCurrent(s, tv, false, { at: 0, emit: true });
-        } catch (err) {
-          log.warn("player", `${a} didn't start`, { tv: s.tvName, err: String(err) });
-        } finally {
-          s.busy = false;
-        }
+        await this.goTo(s, tv, to).catch((err) => log.warn("player", `${a} didn't start`, { tv: s.tvName, err: String(err) }));
         return;
       }
       // A track the player couldn't switch to by itself: a new stream with it.

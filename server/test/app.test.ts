@@ -3,7 +3,7 @@ import { after, afterEach, before, beforeEach, describe, test } from "node:test"
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { AdminState, Card, ItemDetail, Library, Page, PublicState, StaffState, TvBoard } from "@movies/shared";
+import type { AdminState, Card, ItemDetail, Library, Page, PublicState, QueueView, StaffState, TvBoard } from "@movies/shared";
 import { Vote } from "../src/vote.js";
 import { connect, fakeCore, fakeJellyfin, PASSWORD, startApp, TOKEN, USER, type FakeJellyfin, type TestApp, MOVIES } from "./fakes.js";
 
@@ -871,6 +871,75 @@ describe("playing", () => {
     await play("atv", "m1");
     const s = JSON.stringify(await state());
     assert.ok(!s.includes(TOKEN) && !s.includes("api_key"));
+  });
+});
+
+describe("a TV's queue", () => {
+  beforeEach(() => connect(t, jf));
+  type Added = { value: { title: string; added: number; playing: boolean }; error?: string };
+  type Q = { value: QueueView; error?: string };
+  const add = (tv: string, itemId: string) => t.api<Added>("POST", `/api/admin/tvs/${tv}/queue`, { itemId });
+  const queue = async (tv: string) => (await t.api<Q>("GET", `/api/admin/tvs/${tv}/queue`)).body.value;
+  const now = async (tv: string) => (await state()).tvs.find((x) => x.displayId === tv)!.now;
+  const skip = (tv: string) => t.api<{ error?: string }>("POST", `/api/admin/tvs/${tv}/control`, { action: "next" });
+  const last = () => t.tvs.plays.at(-1)!.args;
+
+  test("a TV with nothing on plays what's added", async () => {
+    const r = await add("atv", "m2");
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.body.value.playing, r.body.value.title], [true, "Plain Movie"]);
+    assert.match(last().url, /\/m2\//);
+    assert.equal((await queue("atv")).items.length, 0);
+  });
+
+  test("add, look, play next, remove, skip", async () => {
+    await t.api("POST", "/api/admin/play", { displayId: "atv", itemId: "m1" });
+    const a = await add("atv", "m2");
+    assert.deepEqual([a.body.value.playing, a.body.value.added], [false, 1]);
+    assert.equal((await add("atv", "m2")).status, 409, "already waiting");
+    assert.match((await add("atv", "m1")).body.error ?? "", /already in the queue/, "the one playing");
+    const series = await add("atv", "s1");
+    assert.equal(series.body.value.added, 2, "a series: its episodes from the next one up");
+    let n = await now("atv");
+    assert.deepEqual([n!.queueLeft, n!.upNext], [3, "3 more in the queue"]);
+    let q = await queue("atv");
+    assert.equal(q.label, "Queue");
+    assert.deepEqual(q.items.map((i) => [i.at, i.id, i.title]), [[1, "m2", "Plain Movie"], [2, "e2", "Episode 2"], [3, "e3", "Episode 3"]]);
+    assert.ok(q.items[0]!.poster?.startsWith("/api/poster/") || q.items[0]!.poster?.startsWith("api/poster/"), "a signed poster path");
+    assert.ok(!JSON.stringify(q).includes(TOKEN));
+
+    q = (await t.api<Q>("POST", "/api/admin/tvs/atv/queue/3/next", { id: "e3" })).body.value;
+    assert.deepEqual(q.items.map((i) => i.id), ["e3", "m2", "e2"]);
+    assert.equal((await t.api("DELETE", "/api/admin/tvs/atv/queue/1?id=m2")).status, 409, "the queue moved: m2 isn't at 1 any more");
+    q = (await t.api<Q>("DELETE", "/api/admin/tvs/atv/queue/2?id=m2")).body.value;
+    assert.deepEqual(q.items.map((i) => i.id), ["e3", "e2"]);
+
+    assert.equal((await skip("atv")).status, 200);
+    assert.match(last().url, /\/e3\//);
+    assert.equal(last().startAt, undefined, "from the beginning");
+    n = await now("atv");
+    assert.deepEqual([n!.title, n!.queueLeft], ["The Show: Episode 3", 1]);
+    await skip("atv");
+    assert.match(last().url, /\/e2\//);
+    assert.equal((await now("atv"))!.queueLeft, undefined);
+    const none = await skip("atv");
+    assert.equal(none.status, 409);
+    assert.match(none.body.error ?? "", /Nothing is waiting/);
+  });
+
+  test("what's added plays when the movie before it ends", async () => {
+    await t.api("POST", "/api/admin/play", { displayId: "atv", itemId: "m2" });
+    await add("atv", "m1");
+    t.tvs.statuses.set("atv", { state: "playing", position: 5390, duration: 5400 });
+    await t.app.player.tick();
+    t.tvs.statuses.set("atv", { state: "stopped" });
+    await t.app.player.tick();
+    assert.match(last().url, /\/m1\//);
+  });
+
+  test("skip with nothing on is refused in words", async () => {
+    const r = await skip("atv");
+    assert.equal(r.status, 409);
   });
 });
 

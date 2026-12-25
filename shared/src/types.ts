@@ -115,6 +115,8 @@ export interface NowPlaying {
   method: "direct" | "transcode";
   /** What comes after this (a series' next episodes, the rest of a collection). */
   upNext?: string;
+  /** How many items wait after this one in the TV's queue (absent: none). */
+  queueLeft?: number;
   message?: string;
   /** The tracks of what's playing, and which are on. */
   tracks?: Tracks;
@@ -128,6 +130,23 @@ export interface NowPlaying {
 }
 
 /** A box TV that can play video. */
+/** One item waiting in a TV's queue. at: its place in the whole queue (for remove, play next). */
+export interface QueueItem {
+  at: number;
+  id: string;
+  title: string;
+  subtitle?: string;
+  poster?: string;
+  runtimeSec?: number;
+}
+
+/** What waits after the item playing on a TV. more: items past the ones listed. */
+export interface QueueView {
+  label: string;
+  items: QueueItem[];
+  more: number;
+}
+
 export interface TvInfo {
   displayId: string;
   name: string;

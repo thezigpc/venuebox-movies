@@ -2,7 +2,7 @@
 // to the media server: posters and everything else come through this app.
 
 import { bgUrl } from "@bargames/sdk/client";
-import type { AdminState, Card, CatalogSearch, CatalogStatus, ItemDetail, Library, NowPlaying, Page, PublicState, Quality, SavedSet, ServerStatus, StaffState, TestResult, TonightEntry, TrackChoice, TvBoard, VoteCloses, VoteStaff } from "@movies/shared";
+import type { AdminState, Card, CatalogSearch, CatalogStatus, ItemDetail, Library, NowPlaying, Page, PublicState, Quality, SavedSet, ServerStatus, StaffState, TestResult, TonightEntry, TrackChoice, TvBoard, VoteCloses, VoteStaff, QueueView } from "@movies/shared";
 
 const TOKEN_KEY = "movies.adminToken";
 
@@ -61,7 +61,7 @@ export interface AuthStatus {
 }
 
 export type ItemWithFit = ItemDetail & { fit: Record<string, { direct: boolean; reasons: string[] }> };
-export type ControlAction = "pause" | "resume" | "stop" | "forward" | "back";
+export type ControlAction = "pause" | "resume" | "stop" | "forward" | "back" | "next";
 /** A set's movies as the server takes them: from the media server, the movie catalog (TMDB), or typed in. */
 export type SetItemRef = { itemId: string } | { tmdbId: number } | { title: string };
 
@@ -85,6 +85,11 @@ export const api = {
 
   seek: (displayId: string, seconds: number) => request("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/control`, { action: "seek", seconds }),
   resume: () => v(request<{ value: Card[] }>("GET", "/api/admin/resume")),
+  // A TV's queue (skip to the next: control "next").
+  queue: (displayId: string) => v(request<{ value: QueueView }>("GET", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue`)),
+  queueAdd: (displayId: string, itemId: string) => v(request<{ value: { title: string; added: number; playing: boolean } }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue`, { itemId })),
+  queueRemove: (displayId: string, at: number, id: string) => v(request<{ value: QueueView }>("DELETE", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue/${at}?id=${encodeURIComponent(id)}`)),
+  queuePlayNext: (displayId: string, at: number, id: string) => v(request<{ value: QueueView }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue/${at}/next`, { id })),
 
   // The guest page (no sign-in).
   board: () => request<TvBoard>("GET", "/api/public/board"),

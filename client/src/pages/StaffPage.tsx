@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { BoxAdminLink, VenueAnnouncement } from "@bargames/gamekit/client";
 import { bgUrl } from "@bargames/sdk/client";
-import { clock, QUALITIES, runtime, SET_SUGGESTED_MAX, WATCH_CREDIT, watchLine, type Card, type CatalogMovie, type CatalogSearch, type FileDetails, type Library, type Quality, type SavedSet, type SetItem, type StaffState, type TvInfo, type VoteCloses, type VoteStaff, type WatchInfo } from "@movies/shared";
+import { clock, QUALITIES, runtime, SET_SUGGESTED_MAX, WATCH_CREDIT, watchLine, type Card, type CatalogMovie, type CatalogSearch, type FileDetails, type Library, type Quality, type QueueView, type SavedSet, type SetItem, type StaffState, type TvInfo, type VoteCloses, type VoteStaff, type WatchInfo } from "@movies/shared";
 import { api, ApiError, img, type ControlAction, type ItemWithFit } from "../api";
 import { AuthGate, useStaffAuth } from "../components/Auth";
 import { IconBack, IconCheck, IconDown, IconGear, IconPause, IconPlay, IconPlus, IconSearch, IconStop, IconUp, IconVote, IconX } from "../components/Icons";
@@ -295,6 +295,55 @@ function UpNext({ tv, vote, r }: { tv: TvInfo; vote: VoteStaff; r: ReturnType<ty
   );
 }
 
+/** What waits on this TV after what's playing: skip to the next one, or open the list to remove or move one up. */
+function QueuePanel({ tv, r }: { tv: TvInfo; r: ReturnType<typeof useRemote> }) {
+  const n = tv.now!;
+  const left = n.queueLeft ?? 0;
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState<QueueView | null>(null);
+  const load = useCallback(() => api.queue(tv.displayId).then(setQ, () => setQ(null)), [tv.displayId]);
+  useEffect(() => {
+    if (open && left) void load();
+  }, [open, load, n.itemId, left]);
+  if (!left || n.state === "error") return null;
+  const change = (fn: () => Promise<QueueView>) => void r.run(async () => setQ(await fn()));
+  return (
+    <div className="mv-queue">
+      <div className="mv-queue-head">
+        <button className="mv-queue-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? <IconUp size={16} /> : <IconDown size={16} />} Queue · {left} waiting
+        </button>
+        <button disabled={r.busy || n.state === "starting"} onClick={() => void r.control("next")}>
+          Skip to next
+        </button>
+      </div>
+      {open && !q && <p className="muted small">Loading…</p>}
+      {open && q && (
+        <ol className="mv-queue-list">
+          {q.items.map((it, i) => (
+            <li key={`${it.at}-${it.id}`}>
+              {it.poster ? <img src={img(it.poster)} alt="" /> : <span className="mv-queue-blank" />}
+              <span className="mv-queue-text">
+                <strong>{it.title}</strong>
+                <span className="muted small">{[i === 0 ? "Next" : "", it.subtitle, it.runtimeSec ? runtime(it.runtimeSec) : ""].filter(Boolean).join(" · ")}</span>
+              </span>
+              {i > 0 && (
+                <button className="mv-queue-btn" disabled={r.busy} onClick={() => change(() => api.queuePlayNext(tv.displayId, it.at, it.id))} aria-label={`Play ${it.title} next`} title="Play next">
+                  <IconUp size={16} />
+                </button>
+              )}
+              <button className="mv-queue-btn" disabled={r.busy} onClick={() => change(() => api.queueRemove(tv.displayId, it.at, it.id))} aria-label={`Remove ${it.title} from the queue`} title="Remove">
+                <IconX size={16} />
+              </button>
+            </li>
+          ))}
+          {q.more > 0 && <li className="muted small">and {q.more} more</li>}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 function NowLine({ tv }: { tv: TvInfo }) {
   const n = tv.now!;
   if (n.state === "error") return <span className="error small">{n.message}</span>;
@@ -328,6 +377,7 @@ function Remote({ tv, vote, variant, notify, reload }: { tv: TvInfo; vote: VoteS
       </div>
       <Scrubber tv={tv} onSeek={(s) => void r.seek(s)} disabled={r.busy || n.state === "error"} />
       <Transport tv={tv} r={r} big={variant === "full"} />
+      <QueuePanel tv={tv} r={r} />
       <TrackButtons tv={tv} notify={notify} reload={reload} />
       <QualityButton tv={tv} notify={notify} reload={reload} />
       <UpNext tv={tv} vote={vote} r={r} />
@@ -1029,6 +1079,20 @@ function Details({ id, tvs, tv, onTv, onOpen, onClose, notify, reload, phone }: 
       setBusy(false);
     }
   };
+  const addToQueue = async () => {
+    if (!item || !target) return;
+    setBusy(true);
+    try {
+      const r = await api.queueAdd(target.displayId, item.id);
+      notify(r.playing ? `Playing ${r.title} on ${target.name}.` : r.added > 1 ? `${r.added} from ${r.title} added to the queue on ${target.name}.` : `${r.title} added to the queue on ${target.name}.`);
+      await reload();
+      onClose();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "That didn't add.", true);
+    } finally {
+      setBusy(false);
+    }
+  };
   const playLabel = item?.kind === "series" || item?.kind === "season" ? "Play next episode" : item?.kind === "collection" ? "Play the collection" : "Play";
   const canResume = !!item?.resumeSec && single && !!target?.canSeek;
 
@@ -1147,9 +1211,14 @@ function Details({ id, tvs, tv, onTv, onOpen, onClose, notify, reload, phone }: 
                     {target.name} starts from the beginning (its player can't pick up at {clock(item.resumeSec)}).
                   </span>
                 )}
+                {target?.now && target.now.state !== "error" && (
+                  <button disabled={busy || !target.online} onClick={() => void addToQueue()}>
+                    <IconPlus size={16} /> Add to the queue on {target.name}
+                  </button>
+                )}
                 {target?.now && (
                   <span className="muted small">
-                    Replaces {target.now.title} on {target.name}.
+                    Play replaces {target.now.title} on {target.name}{target.now.state !== "error" ? "; the queue plays it after" : ""}.
                   </span>
                 )}
               </div>

@@ -406,6 +406,72 @@
   background: var(--bg);
   border: 1px solid var(--line);
 }
+.mv-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+.mv-queue-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mv-queue-toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-start;
+  background: transparent;
+  border-color: transparent;
+  font-weight: 600;
+  padding-left: 0;
+}
+.mv-queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.mv-queue-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mv-queue-list img,
+.mv-queue-blank {
+  width: 32px;
+  height: 48px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: var(--surface2, #232a35);
+  flex: none;
+}
+.mv-queue-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mv-queue-text strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mv-queue-btn {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
 .mv-upnext-text {
   flex: 1;
   min-width: 0;
@@ -437,6 +503,7 @@
 .mv-remote.is-dock > .mv-two,
 .mv-remote.is-dock > .mv-tracks-panel,
 .mv-remote.is-dock > .mv-upnext,
+.mv-remote.is-dock > .mv-queue,
 .mv-remote.is-dock > .mv-stop,
 .mv-remote.is-dock > .mv-idle {
   grid-column: 1 / -1;

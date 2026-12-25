@@ -40,6 +40,10 @@ doubletake or screen capture for movies.
   - the dev fake (`MOVIES_FAKE_TVS=1`), which fetches the link to prove it works.
 - `server/src/player.ts`: a session per TV, a queue (series, collection, library shuffle, or
   staff's list via `playList`), status polling, Jellyfin reports, events.
+  - Staff's queue (0.13.0): `enqueue` (idle TV: plays it), `queueView`, `removeQueued` /
+    `playNextQueued` (by place and id: a moved queue answers 409), `skip` (control "next"; shares
+    `goTo` with the TV remote's next). Routes `/api/admin/tvs/:id/queue[/:at[/next]]`.
+    `NowPlaying.queueLeft`; `QueuePanel` in StaffPage.
 - `server/src/media.ts`: media_list / media_play / media_stop and status.media.targets.
 - `server/src/app.ts`: the HTTP API; `posters.ts`: signed poster links through the app.
 - `server/src/vote.ts`: the guest vote (in memory): options from the library or typed, the

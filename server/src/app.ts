@@ -472,6 +472,11 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     "/tvs/:id/control",
     safe(async (req, res) => {
       const a = (req.body as { action?: unknown; seconds?: unknown })?.action;
+      if (a === "next") {
+        await player.skip(String(req.params.id));
+        res.json({ ok: true, value: player.nowPlaying(String(req.params.id)) });
+        return;
+      }
       const action =
         a === "pause" || a === "resume" || a === "stop" || a === "forward" || a === "back"
           ? a
@@ -481,6 +486,45 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
       if (!action) throw new BadRequest("Unknown control.");
       await player.control(String(req.params.id), action);
       res.json({ ok: true, value: player.nowPlaying(String(req.params.id)) });
+    }),
+  );
+
+  // ---- a TV's queue: add, look, remove, play next (skip: the "next" control)
+  const queueAt = (req: express.Request) => {
+    const at = Number(req.params.at);
+    const id = str(((req.body ?? {}) as Record<string, unknown>).id ?? req.query.id, 200);
+    if (!Number.isInteger(at) || at < 0 || !id) throw new BadRequest("Which one in the queue?");
+    return { at, id };
+  };
+  admin.get(
+    "/tvs/:id/queue",
+    safe(async (req, res) => {
+      res.json({ ok: true, value: await player.queueView(String(req.params.id)) });
+    }),
+  );
+  admin.post(
+    "/tvs/:id/queue",
+    safe(async (req, res) => {
+      needReady();
+      const itemId = str(((req.body ?? {}) as Record<string, unknown>).itemId, 200);
+      if (!itemId) throw new BadRequest("Pick a movie.");
+      res.json({ ok: true, value: await player.enqueue(String(req.params.id), itemId) });
+    }),
+  );
+  admin.delete(
+    "/tvs/:id/queue/:at",
+    safe(async (req, res) => {
+      const q = queueAt(req);
+      player.removeQueued(String(req.params.id), q.at, q.id);
+      res.json({ ok: true, value: await player.queueView(String(req.params.id)) });
+    }),
+  );
+  admin.post(
+    "/tvs/:id/queue/:at/next",
+    safe(async (req, res) => {
+      const q = queueAt(req);
+      player.playNextQueued(String(req.params.id), q.at, q.id);
+      res.json({ ok: true, value: await player.queueView(String(req.params.id)) });
     }),
   );
 

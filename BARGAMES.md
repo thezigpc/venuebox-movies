@@ -1,4 +1,4 @@
-# Bar Games integration report: Movies 0.12.0
+# Bar Games integration report: Movies 0.13.0
 
 - **Level:** 3, an app and a media provider.
 - **SDK:** 0.36.0.
