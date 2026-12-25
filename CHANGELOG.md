@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.2 (2026-12-24)
+- The movie sheet's buttons, tidied: **Play** and **+ Queue** side by side, "Start over from the
+  beginning" as a link under Resume, and "Add to a vote" as a quieter full-width button. On a
+  phone, Play drops "on <TV>" (the TV is picked just above).
+
 ## 0.13.1 (2026-12-24)
 - **Build a queue before anything plays.** On a TV with nothing on, "Add to the queue" lines movies
   up instead of playing; the remote shows "Queue · N ready" with **Start the queue** (reorder or

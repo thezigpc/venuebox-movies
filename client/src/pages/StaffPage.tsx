@@ -1199,35 +1199,37 @@ function Details({ id, tvs, tv, onTv, onOpen, onClose, notify, reload, phone }: 
             {item.playable && (
               <div className="mv-actions">
                 {target && (
-                  <button className="primary big" disabled={busy || !target.online} onClick={() => void play(true)}>
-                    <IconPlay size={18} /> {canResume ? `Resume on ${target.name} from ${clock(item.resumeSec!)}` : `${playLabel} on ${target.name}`}
+                  <div className="mv-playrow">
+                    <button className="primary big mv-play" disabled={busy || !target.online} onClick={() => void play(true)}>
+                      <IconPlay size={18} />{" "}
+                      {canResume ? (
+                        `Resume from ${clock(item.resumeSec!)}`
+                      ) : (
+                        <>
+                          {playLabel}
+                          <span className="mv-on-tv"> on {target.name}</span>
+                        </>
+                      )}
+                    </button>
+                    <button className="big mv-queue-add" disabled={busy || !target.online} onClick={() => void addToQueue()} aria-label={`Add to the queue on ${target.name}`} title={`Add to the queue on ${target.name}`}>
+                      <IconPlus size={18} /> Queue
+                    </button>
+                  </div>
+                )}
+                {target && canResume && (
+                  <button className="link small mv-startover" disabled={busy || !target.online} onClick={() => void play(false)}>
+                    Start over from the beginning
                   </button>
                 )}
-                <div className="mv-two">
-                  {target && canResume ? (
-                    <button disabled={busy || !target.online} onClick={() => void play(false)}>
-                      Start over
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                  {single ? (
-                    <button disabled={busy} onClick={() => void addToVote()}>
-                      Add to a vote
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                </div>
+                {single && (
+                  <button className="mv-vote-add" disabled={busy} onClick={() => void addToVote()}>
+                    <IconVote size={16} /> Add to a vote
+                  </button>
+                )}
                 {target && item.resumeSec && single && !target.canSeek && (
                   <span className="muted small">
                     {target.name} starts from the beginning (its player can't pick up at {clock(item.resumeSec)}).
                   </span>
-                )}
-                {target && (
-                  <button disabled={busy || !target.online} onClick={() => void addToQueue()}>
-                    <IconPlus size={16} /> Add to the queue on {target.name}
-                  </button>
                 )}
                 {target && !target.now && target.waiting ? (
                   <span className="muted small">

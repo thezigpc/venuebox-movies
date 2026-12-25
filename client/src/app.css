@@ -662,6 +662,38 @@
   font-size: 0.75rem;
   font-weight: 600;
 }
+.mv-playrow {
+  display: flex;
+  gap: 8px;
+}
+.mv-playrow .mv-play {
+  flex: 2 1 0;
+  min-width: 0;
+}
+.mv-playrow .mv-queue-add {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+@media (max-width: 519px) {
+  .mv-on-tv {
+    display: none;
+  }
+}
+.mv-startover {
+  align-self: center;
+}
+.mv-vote-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: transparent;
+  color: var(--muted);
+}
 .mv-actions {
   position: sticky;
   bottom: calc(-22px - env(safe-area-inset-bottom));
