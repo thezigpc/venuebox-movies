@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.1 (2026-12-26)
+From the first Roku test (Right TV):
+- When the server can't get a stream ready (the first try took the whole 48 s; the second was ready in
+  5 s), Movies asks once more, with 40 s more, before telling staff it didn't start. Staff are answered
+  at once anyway; the remote shows "Starting…" meanwhile.
+- Stop while a movie is still starting calls the start off: it never goes to the TV afterwards. The TV is
+  only told to stop when it says something is playing or paused (a stop to a Roku showing nothing pressed
+  Home, closing the Roku app).
+
 ## 0.14.0 (2026-12-26)
 - Roku TVs with the Venuebox Roku app (box 0.57.0: `video.kind` "venuebox", model "roku · …") get their own
   profile, "Venuebox Roku app", from what the app reports, with what a Roku's player can't do taken out:

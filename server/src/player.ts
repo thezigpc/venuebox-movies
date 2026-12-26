@@ -160,6 +160,12 @@ export interface PlayerOptions {
  * staff must have an answer in words before that.
  */
 const READY_BUDGET_MS = 48_000;
+/**
+ * A second try when the server couldn't get a stream ready: a cold start (the Roku test's first
+ * try took the whole wait, the second was ready in 5 s). Staff are answered within a few seconds
+ * anyway (`soon()` in app.ts), so this wait comes on top.
+ */
+const RETRY_BUDGET_MS = 40_000;
 
 /** Items a TV's queue may hold from the one playing on. */
 const MAX_QUEUE = 200;
@@ -604,6 +610,12 @@ export class Player {
         pb = await ask();
         w = await this.o.warm(pb.url, pb.startAt, deadline);
       }
+      if (!w.ok && this.sessions.get(s.displayId) === s) {
+        log.warn("player", "the server couldn't get it ready: asking once more", { tv: tv.name, title, problem: w.problem, firstMs: w.firstMs });
+        await drop(pb);
+        pb = await ask();
+        w = await this.o.warm(pb.url, pb.startAt, Date.now() + RETRY_BUDGET_MS);
+      }
       if (!w.ok) {
         await drop(pb);
         throw new PlayError(`The media server couldn't get that ready for ${tv.name}: ${w.problem ?? "it didn't answer"}.`, 502);
@@ -614,6 +626,11 @@ export class Player {
     const big = above(1080) && !cap;
     const shrunkTo = cap && above(cap) ? cap : undefined;
     if (shrunkTo) pb = { ...pb, reasons: [`shrunk to ${shrunkTo}p${why ? ` (${why})` : ""}`, ...pb.reasons.filter((r) => !/ is above /.test(r))] };
+    // Staff pressed Stop (or picked something else) while it was getting ready: it never goes on.
+    if (this.sessions.get(s.displayId) !== s) {
+      await drop(pb);
+      throw new PlayError("Stopped before it started.");
+    }
     const poster = source.tvPosterUrl(id);
     const askedAt = Date.now();
     const r = await this.o.video.play(tv.id, { url: pb.url, mime: pb.mime, title, ...(poster ? { poster } : {}), ...(pb.startAt ? { startAt: pb.startAt } : {}), ...(pb.tracks ? { tracks: pb.tracks } : {}) });
@@ -661,7 +678,12 @@ export class Player {
         if (!r.ok) throw new PlayError(r.message || "The TV didn't stop.");
         return;
       }
-      await this.end(displayId, { emit: true, stopTv: true });
+      // Still getting ready: the start is called off. The TV is only told to stop when it has
+      // something on (the movie this one replaces); a stop to a TV showing nothing can close its
+      // app (a Roku's Home).
+      const stopTv = s.current != null || !s.busy || (await this.o.video.status(displayId).then((st) => st.state === "playing" || st.state === "paused", () => true));
+      if (!s.current && s.busy) log.info("player", "stopped while starting", { tv: s.tvName, title: s.pending?.title ?? s.label, stopTv });
+      await this.end(displayId, { emit: true, stopTv });
       return;
     }
     const c = s?.current;

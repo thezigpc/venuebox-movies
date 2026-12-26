@@ -965,6 +965,41 @@ describe("a TV's queue", () => {
     }
   });
 
+  test("the server fails to get a stream ready once (a cold start): asked once more, and it plays", async () => {
+    let fails = 1;
+    jf.segmentStatus = () => (fails-- > 0 ? 500 : 200);
+    const asked = jf.requests.filter((r) => /PlaybackInfo/.test(r.path)).length;
+    const plays = t.tvs.plays.length;
+    try {
+      const r = await t.api("POST", "/api/admin/play", { displayId: "atv", itemId: "m2" });
+      assert.equal(r.status, 200);
+      assert.equal(t.tvs.plays.length, plays + 1, "the TV got the second try's stream");
+      assert.ok(jf.requests.filter((r) => /PlaybackInfo/.test(r.path)).length >= asked + 2, "the server was asked again");
+    } finally {
+      jf.segmentStatus = () => 200;
+    }
+  });
+
+  test("Stop while a movie is starting calls it off: nothing goes to the TV, and a TV showing nothing isn't told to stop", async () => {
+    const s = await startApp({ answerWithinMs: 30 });
+    try {
+      await connect(s, jf);
+      jf.playbackDelayMs = 150;
+      const p = await s.api<{ value: { pending?: boolean } }>("POST", "/api/admin/play", { displayId: "atv", itemId: "m2" });
+      assert.equal(p.body.value.pending, true);
+      const c = await s.api("POST", "/api/admin/tvs/atv/control", { action: "stop" });
+      assert.equal(c.status, 200);
+      await new Promise((r) => setTimeout(r, 400));
+      assert.equal(s.tvs.plays.length, 0, "the start was called off");
+      assert.equal(s.tvs.controls.length, 0, "the TV had nothing on: no stop sent");
+      const now = (await s.api<StaffState>("GET", "/api/admin/state")).body.tvs.find((x) => x.displayId === "atv")!.now;
+      assert.equal(now ?? null, null);
+    } finally {
+      jf.playbackDelayMs = 0;
+      await s.close();
+    }
+  });
+
   test("tonight's list into a TV's queue: library entries in order, the ids never shown to guests", async () => {
     for (const itemId of ["m2", "m1"]) await t.api("POST", "/api/admin/tonight", { itemId });
     await t.api("POST", "/api/admin/tonight", { title: "Typed Movie" });
