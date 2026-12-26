@@ -350,6 +350,7 @@ function QueuePanel({ tv, r }: { tv: TvInfo; r: ReturnType<typeof useRemote> }) 
               <span className="mv-queue-text">
                 <strong>{it.title}</strong>
                 <span className="muted small">{[i === 0 ? (playing ? "Next" : "First") : "", it.subtitle, it.runtimeSec ? runtime(it.runtimeSec) : ""].filter(Boolean).join(" · ")}</span>
+                {it.tracks && <span className="small mv-queue-tracks">{it.tracks}</span>}
               </span>
               {i > 0 && (
                 <button className="mv-queue-btn" disabled={r.busy} onClick={() => change(() => api.queuePlayNext(tv.displayId, it.at, it.id))} aria-label={`Play ${it.title} ${playing ? "next" : "first"}`} title={playing ? "Play next" : "Play first"}>
@@ -1131,7 +1132,8 @@ function Details({ id, tvs, tv, onTv, onOpen, onClose, notify, reload, phone }: 
     setBusy(true);
     try {
       const idle = !target.now || target.now.state === "error";
-      const r = await api.queueAdd(target.displayId, item.id);
+      // The audio and subtitles picked here go with it, for when it plays from the queue.
+      const r = await api.queueAdd(target.displayId, item.id, tracks ? toChoice(tracks, picked) : {});
       const what = r.added > 1 ? `${r.added} from ${r.title}` : r.title;
       notify(idle ? `${what} added to the queue on ${target.name}. Start the queue at the top of the movies when you're ready.` : `${what} added to the queue on ${target.name}.`);
       await reload();

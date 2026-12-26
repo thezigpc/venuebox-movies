@@ -179,6 +179,16 @@ export function deviceProfile(p: TvProfile): Record<string, unknown> {
           { Condition: "EqualsAny", Property: "VideoRangeType", Value: rangeTypes(p.videoRanges).join("|"), IsRequired: false },
         ],
       },
+      // A codec with tighter limits (a Roku's H.264): for direct play and for the server's conversion.
+      ...Object.entries(p.codecLimits ?? {}).map(([Codec, l]) => ({
+        Type: "Video",
+        Codec,
+        Conditions: [
+          { Condition: "LessThanEqual", Property: "Height", Value: String(Math.min(l.maxHeight, p.maxHeight)), IsRequired: false },
+          { Condition: "LessThanEqual", Property: "Width", Value: String(Math.min(Math.round((l.maxHeight * 16) / 9), p.maxWidth)), IsRequired: false },
+          { Condition: "LessThanEqual", Property: "VideoBitrate", Value: String(Math.min(l.maxBitrate, p.maxBitrate)), IsRequired: false },
+        ],
+      })),
       { Type: "VideoAudio", Conditions: [{ Condition: "LessThanEqual", Property: "AudioChannels", Value: String(p.maxAudioChannels), IsRequired: false }] },
     ],
     // No subtitles are shown yet, and none may be burned in. Declaring the usual formats as
@@ -212,6 +222,7 @@ export function fileDetails(s: JSource): FileDetails {
     ...(a ? { audio: defined({ codec: (a.Codec ?? "").toLowerCase(), channels: a.Channels, language: a.Language, title: a.DisplayTitle }) } : {}),
     ...(s.Bitrate ? { bitrate: s.Bitrate } : {}),
     ...(s.Size ? { sizeBytes: s.Size } : {}),
+    audioTracks: (s.MediaStreams ?? []).filter((m) => m.Type === "Audio").length,
   };
 }
 
@@ -243,7 +254,7 @@ export function fileTracks(s: JSource): Tracks {
   };
 }
 
-const fileInfo = (d: FileDetails): FileInfo => ({ container: d.container, video: d.video, audio: d.audio, bitrate: d.bitrate });
+const fileInfo = (d: FileDetails): FileInfo => ({ container: d.container, video: d.video, audio: d.audio, bitrate: d.bitrate, audioTracks: d.audioTracks });
 
 function quote(v: string): string {
   return v.replace(/["\\\r\n]/g, "");

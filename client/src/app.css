@@ -502,6 +502,9 @@ span.mv-queue-toggle {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.mv-queue-tracks {
+  color: var(--primary);
+}
 .mv-queue-btn {
   min-width: 40px;
   min-height: 40px;

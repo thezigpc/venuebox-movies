@@ -44,6 +44,8 @@ export interface FileDetails {
   audio?: { codec: string; channels?: number; language?: string; title?: string };
   bitrate?: number;
   sizeBytes?: number;
+  /** How many audio tracks the file has. */
+  audioTracks?: number;
 }
 
 /** One audio or subtitle track of a file. */
@@ -138,6 +140,8 @@ export interface QueueItem {
   subtitle?: string;
   poster?: string;
   runtimeSec?: number;
+  /** The audio and subtitles staff picked when they queued it, in words: "French audio · Spanish subtitles". */
+  tracks?: string;
 }
 
 /** What waits after the item playing on a TV. more: items past the ones listed. */

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.14.0 (2026-12-26)
+- Roku TVs with the Venuebox Roku app (box 0.57.0: `video.kind` "venuebox", model "roku · …") get their own
+  profile, "Venuebox Roku app", from what the app reports, with what a Roku's player can't do taken out:
+  - H.264 only to 1080p and 10 Mbit/s, HEVC to 2160p and 40 Mbit/s (a 4K H.264 file never goes as it is),
+    in our check and in the codec profiles Jellyfin gets (they cap its conversion too);
+  - the server's HLS always in TS segments, also for HEVC (Roku's player doesn't take fMP4 with audio
+    and video together);
+  - no DTS or TrueHD, no passthrough, no bare .ts file;
+  - one audio track: the Roku picks a file's audio by the TV's language, not the file's default, so a
+    file with more than one audio track goes through the server (a remux when the codecs fit) with the
+    chosen track only. Subtitles are burned in, as on other TVs that don't switch tracks themselves.
+  Untested on a real Roku yet.
+- Starting a vote's winner ("Play now") answers within 6 s like any other start, the rest in the
+  background: a Roku app that has to open first can take 30 s more.
+- Fix: a movie added with "+ Queue" kept no audio or subtitle choice. The tracks picked on the sheet now go
+  with it (a waiting queue or one behind a movie playing) and apply when it starts; its languages carry on
+  to what follows, as before.
+- The queue list shows a movie's picked tracks under it, where they differ from the file's defaults:
+  "French audio · Spanish subtitles".
+
 ## 0.13.5 (2026-12-25)
 - Fix, the rest of 0.13.4: the default audio came from two places. The sheet used the item's, but a
   play used PlaybackInfo's, which can be the Jellyfin user's remembered track (the commentary). Now

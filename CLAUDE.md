@@ -115,6 +115,10 @@ doubletake or screen capture for movies.
   - `switchInPlace` tries `videoControl({audio}|{subtitle})` first. `pollOne` follows
     `status.audio/subtitle` and acts on `status.remote` (next/previous/tracks).
 - Events: standard `video_started { tv, title }` / `video_stopped { tv }`.
+- Box 0.57.0 (Movies 0.14.0): the Venuebox Roku app is `kind: "venuebox"`, model "roku · <TV model>" (`isRokuApp`).
+  `rokuAppProfile` (profiles.ts): `codecLimits` H.264 1080p/10 Mbit/s, HEVC 2160p/40 Mbit/s (canDirectPlay and Jellyfin
+  CodecProfiles with `Codec`); HLS in TS; no DTS/TrueHD/passthrough/.ts; `singleAudio` (a file with several audio
+  tracks goes through the server). A cold start can take ~30 s inside playVideo: starts answer through `soon()`.
 - SDK 0.18.2: `kind: "local"` (a screen on the box, mpv). `formats` wins whatever the kind
   (`profileFor`, `canSeek`).
 - Vendored SDK 0.36.0 (Movies 0.12.0; scenes). SDK 0.33.0 (Movies 0.10.1): `adminLinks` "Pick a movie" has `autoOpen` (box 0.51.0 opens

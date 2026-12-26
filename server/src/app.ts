@@ -527,9 +527,11 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
     "/tvs/:id/queue",
     safe(async (req, res) => {
       needReady();
-      const itemId = str(((req.body ?? {}) as Record<string, unknown>).itemId, 200);
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const itemId = str(b.itemId, 200);
       if (!itemId) throw new BadRequest("Pick a movie.");
-      res.json({ ok: true, value: await player.enqueue(String(req.params.id), itemId) });
+      const choice = trackChoice(b);
+      res.json({ ok: true, value: await player.enqueue(String(req.params.id), itemId, Object.keys(choice).length ? choice : undefined) });
     }),
   );
   admin.post(
@@ -750,7 +752,8 @@ export async function createApp(o: AppOptions): Promise<MoviesApp> {
   admin.post(
     "/vote/play",
     safe(async (_req, res) => {
-      await vote.playWinner();
+      // Like a staff pick: answer within a few seconds (a Roku app opening can take 30 s), the rest in the background.
+      await soon("", vote.playWinner());
       voteDone(res);
     }),
   );

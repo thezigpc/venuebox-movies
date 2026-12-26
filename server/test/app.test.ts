@@ -469,6 +469,24 @@ describe("playing", () => {
     assert.equal(typeof (t.tvs.controls.at(-1)!.action as { seek: number }).seek, "number");
   });
 
+  test("a Roku TV's Venuebox app: 4K HEVC plays as it is; a file with two audio tracks goes as TS HLS with the default named; H.264 capped", async () => {
+    t.tvs.list.push({ id: "rk", name: "PoolTable TV", kind: "venuebox", model: "roku · TCL 55S455", online: true, formats: { containers: ["mp4", "mkv", "mov", "hls"], video: ["h264", "hevc"], audio: ["aac", "mp3", "ac3", "eac3"], maxHeight: 2160, seek: true, ranges: ["sdr", "hdr10"] } });
+    assert.equal((await play("rk", "m1")).body.value.method, "direct");
+    const r = await play("rk", "m2");
+    assert.equal(r.body.value.method, "transcode");
+    assert.match(last().url, /SegmentContainer=ts/);
+    assert.match(last().url, /AudioStreamIndex=1/);
+    const dp = lastPlaybackInfo().DeviceProfile as { Name: string; TranscodingProfiles: { Container: string; VideoCodec: string }[]; CodecProfiles: { Codec?: string; Conditions: { Property: string; Value: string }[] }[] };
+    assert.equal(dp.Name, "Venuebox Roku app");
+    assert.equal(dp.TranscodingProfiles[0].Container, "ts");
+    const h264 = dp.CodecProfiles.find((c) => c.Codec === "h264")!;
+    assert.equal(h264.Conditions.find((c) => c.Property === "Height")!.Value, "1080");
+    assert.equal(h264.Conditions.find((c) => c.Property === "VideoBitrate")!.Value, "10000000");
+    const tv = (await state()).tvs.find((x) => x.displayId === "rk")!;
+    assert.equal(tv.profileLabel, "Venuebox Roku app");
+    assert.equal(tv.maxMbps, 40);
+  });
+
   test("a screen on the box (kind local): its formats decide, seek works", async () => {
     t.tvs.list.push({ id: "hdmi", name: "Back bar screen", kind: "local", model: "HDMI-1", online: true, formats: { containers: ["mp4", "mkv", "hls"], video: ["h264"], audio: ["aac", "ac3"], maxHeight: 1080, seek: true, ranges: ["sdr"] } });
     assert.equal((await play("hdmi", "m2")).body.value.method, "direct", "H.264 MKV plays as it is");
@@ -961,6 +979,25 @@ describe("a TV's queue", () => {
     assert.deepEqual((await queue("atv")).items.map((i) => i.id), ["m1", "m2"]);
     assert.equal(t.tvs.plays.length, 0, "nothing plays by itself");
     assert.equal((await t.api("POST", "/api/admin/tvs/atv/queue/tonight", { ids: [st.tonight[2]!.id] })).status, 400, "a typed one can't be queued");
+  });
+
+  test("the audio and subtitles picked on the sheet go with a queued movie", async () => {
+    // Waiting: French audio and Spanish subtitles on Plain Movie, then Start.
+    await t.api("POST", "/api/admin/tvs/atv/queue", { itemId: "m2", audioIndex: 2, subtitleIndex: 4 });
+    await t.api("POST", "/api/admin/tvs/atv/queue", { itemId: "m1" });
+    assert.deepEqual((await queue("atv")).items.map((i) => i.tracks), ["French audio · Spanish subtitles", undefined], "shown in the queue");
+    await t.api("POST", "/api/admin/tvs/atv/queue/start");
+    let u = new URL(last().url);
+    assert.deepEqual([u.searchParams.get("AudioStreamIndex"), u.searchParams.get("SubtitleStreamIndex")], ["2", "4"], "started from the waiting queue");
+    await t.api("POST", "/api/admin/tvs/atv/control", { action: "stop" });
+    // While something plays: added with the English subtitles, then skipped to.
+    await t.api("POST", "/api/admin/play", { displayId: "atv", itemId: "m1" });
+    await t.api("POST", "/api/admin/tvs/atv/queue", { itemId: "m2", audioIndex: 1, subtitleIndex: 3 });
+    t.tvs.statuses.set("atv", { state: "playing", position: 60, duration: 7200 });
+    await t.app.player.tick();
+    assert.equal((await skip("atv")).status, 200);
+    u = new URL(last().url);
+    assert.deepEqual([u.searchParams.get("AudioStreamIndex"), u.searchParams.get("SubtitleStreamIndex")], ["1", "3"], "played from the queue");
   });
 
   test("a TV with nothing on: the queue is built first and waits for Start", async () => {

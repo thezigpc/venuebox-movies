@@ -20,6 +20,13 @@ export interface TvProfile {
   maxAudioChannels: number;
   /** What the TV handles comfortably, bits per second (a per-TV cap may lower it). */
   maxBitrate: number;
+  /** Tighter limits for one codec, under maxHeight/maxBitrate (a Roku: H.264 only to 1080p). */
+  codecLimits?: Record<string, { maxHeight: number; maxBitrate: number }>;
+  /**
+   * It picks the audio of a file itself (a Roku: by the TV's language, not the file's default), so
+   * a file with more than one audio track goes through the server with the chosen one only.
+   */
+  singleAudio?: boolean;
 }
 
 export const TV_PROFILES: Record<TvProfileId, TvProfile> = {
@@ -133,13 +140,49 @@ const CODEC_ALIAS: Record<string, string> = { avc: "h264", h265: "hevc", hevc: "
  * TS). HDR only as its ranges list it; none listed means SDR (the server tone-maps HDR files).
  */
 /** The profile's name for a TV that reports its formats, by what kind it is. */
-export function formatsLabel(kind?: string): string {
+export function formatsLabel(kind?: string, model?: string): string {
+  if (isRokuApp(kind, model)) return "Venuebox Roku app";
   if (kind === "venuebox") return "Venuebox app";
   if (kind === "local") return "Screen on the box";
   return "Its own player";
 }
 
-export function profileFromFormats(f: TvFormats, kind = "venuebox"): TvProfile {
+/** A Venuebox app on a Roku TV (box 0.57.0): model "roku · <TV model>". */
+export const isRokuApp = (kind?: string, model?: string): boolean => (kind ?? "").toLowerCase() === "venuebox" && /^\s*roku\b/i.test(model ?? "");
+
+/** What a Roku's own player can't do whatever it reports (Roku's docs, from the Roku app's session). */
+const ROKU_NO_AUDIO = new Set(["dts", "dca", "truehd", "mlp"]);
+const ROKU_NO_CONTAINER = new Set(["ts", "mpegts", "m2ts"]);
+const ROKU_LIMITS: Record<string, { maxHeight: number; maxBitrate: number }> = {
+  h264: { maxHeight: 1080, maxBitrate: 10_000_000 },
+  hevc: { maxHeight: 2160, maxBitrate: 40_000_000 },
+};
+
+/**
+ * A Roku TV's Venuebox app: what it reports, less what a Roku can't do (DTS, passthrough, bare
+ * TS files); H.264 to 1080p and 10 Mbit/s, HEVC to 2160p and 40 Mbit/s; the server's HLS in TS
+ * segments (fMP4 with audio and video together isn't supported); one audio track per stream.
+ */
+function rokuAppProfile(f: TvFormats, model?: string): TvProfile {
+  const base = profileFromFormats({ ...f, passthrough: [], audio: lower(f.audio).filter((a) => !ROKU_NO_AUDIO.has(a)), containers: lower(f.containers).filter((c) => !ROKU_NO_CONTAINER.has(c)) });
+  const reported = typeof f.maxHeight === "number" && f.maxHeight >= 240 ? Math.round(f.maxHeight) : 2160;
+  const known = base.videoCodecs.filter((c) => ROKU_LIMITS[c]);
+  const top = known.length ? Math.max(...known.map((c) => ROKU_LIMITS[c].maxHeight)) : 1080;
+  const maxHeight = Math.min(reported, top);
+  return {
+    ...base,
+    label: formatsLabel("venuebox", model),
+    maxWidth: Math.round((maxHeight * 16) / 9),
+    maxHeight,
+    maxBitrate: known.length ? Math.max(...known.map((c) => ROKU_LIMITS[c].maxBitrate)) : 10_000_000,
+    hls: { segment: "ts", videoCodecs: known.length ? ["hevc", "h264"].filter((c) => known.includes(c)) : ["h264"] },
+    codecLimits: Object.fromEntries(known.map((c) => [c, ROKU_LIMITS[c]])),
+    singleAudio: true,
+  };
+}
+
+export function profileFromFormats(f: TvFormats, kind = "venuebox", model?: string): TvProfile {
+  if (isRokuApp(kind, model)) return rokuAppProfile(f, model);
   const video = [...new Set(lower(f.video).map((c) => CODEC_ALIAS[c] ?? c))];
   const audio = [...new Set([...lower(f.audio), ...lower(f.passthrough)])];
   const containers = lower(f.containers).filter((c) => c !== "hls" && c !== "m3u8");
@@ -186,9 +229,9 @@ export interface TvOptions {
 }
 
 /** The profile with this TV's settings applied. One that reports formats gets its from them. */
-export function effectiveProfile(id: TvProfileId, o: TvOptions = {}, formats?: TvFormats | null, kind?: string): TvProfile {
-  const base = id === "venuebox" && formats ? profileFromFormats(formats, kind) : (TV_PROFILES[id] ?? TV_PROFILES.unknown);
-  const p = id === "venuebox" && !formats && kind ? { ...base, label: formatsLabel(kind) } : base;
+export function effectiveProfile(id: TvProfileId, o: TvOptions = {}, formats?: TvFormats | null, kind?: string, model?: string): TvProfile {
+  const base = id === "venuebox" && formats ? profileFromFormats(formats, kind, model) : (TV_PROFILES[id] ?? TV_PROFILES.unknown);
+  const p = id === "venuebox" && !formats && kind ? { ...base, label: formatsLabel(kind, model) } : base;
   const capped = o.allow4k === false && p.maxHeight > 1080 ? { ...p, maxWidth: 1920, maxHeight: 1080 } : p;
   return { ...capped, maxBitrate: chooseBitrate(capped, o.capMbps) };
 }
@@ -207,6 +250,8 @@ export interface FileInfo {
   audio?: { codec: string; channels?: number };
   /** Bits per second, whole file. */
   bitrate?: number;
+  /** How many audio tracks the file has. */
+  audioTracks?: number;
 }
 
 export type DirectPlay = { ok: true } | { ok: false; reasons: string[] };
@@ -232,8 +277,12 @@ export function canDirectPlay(p: TvProfile, f: FileInfo): DirectPlay {
   if (!containers.some((c) => p.directContainers.includes(c))) reasons.push(`container ${containers[0] || "?"}`);
   if (f.video) {
     const codec = f.video.codec.toLowerCase();
-    if (!p.videoCodecs.includes(codec === "avc" ? "h264" : codec === "h265" ? "hevc" : codec)) reasons.push(`video ${codec}`);
+    const name = codec === "avc" ? "h264" : codec === "h265" ? "hevc" : codec;
+    if (!p.videoCodecs.includes(name)) reasons.push(`video ${codec}`);
+    const lim = p.codecLimits?.[name];
     if ((f.video.height ?? 0) > p.maxHeight || (f.video.width ?? 0) > p.maxWidth) reasons.push(`${f.video.height}p is above ${p.maxHeight}p`);
+    else if (lim && (f.video.height ?? 0) > lim.maxHeight) reasons.push(`${f.video.height}p ${name.toUpperCase()} is above ${lim.maxHeight}p`);
+    if (lim && f.bitrate && f.bitrate > lim.maxBitrate && f.bitrate <= p.maxBitrate) reasons.push(`${Math.round(f.bitrate / 1e6)} Mbit/s ${name.toUpperCase()} is above ${Math.round(lim.maxBitrate / 1e6)} Mbit/s`);
     const fam = rangeFamily(f.video.range);
     if (!p.videoRanges.map((r) => r.toUpperCase()).includes(fam)) reasons.push(`${fam} video`);
   }
@@ -241,6 +290,7 @@ export function canDirectPlay(p: TvProfile, f: FileInfo): DirectPlay {
     if (!p.audioCodecs.includes(f.audio.codec.toLowerCase())) reasons.push(`audio ${f.audio.codec.toLowerCase()}`);
     if ((f.audio.channels ?? 0) > p.maxAudioChannels) reasons.push(`${f.audio.channels} audio channels`);
   }
+  if (p.singleAudio && (f.audioTracks ?? 0) > 1) reasons.push("several audio tracks");
   if (f.bitrate && f.bitrate > p.maxBitrate) reasons.push(`${Math.round(f.bitrate / 1e6)} Mbit/s is above the ${Math.round(p.maxBitrate / 1e6)} Mbit/s cap`);
   return reasons.length ? { ok: false, reasons } : { ok: true };
 }

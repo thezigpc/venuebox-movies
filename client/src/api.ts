@@ -87,7 +87,7 @@ export const api = {
   resume: () => v(request<{ value: Card[] }>("GET", "/api/admin/resume")),
   // A TV's queue (skip to the next: control "next").
   queue: (displayId: string) => v(request<{ value: QueueView }>("GET", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue`)),
-  queueAdd: (displayId: string, itemId: string) => v(request<{ value: { title: string; added: number; playing: boolean } }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue`, { itemId })),
+  queueAdd: (displayId: string, itemId: string, tracks: TrackChoice = {}) => v(request<{ value: { title: string; added: number; playing: boolean } }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue`, { itemId, ...tracks })),
   queueRemove: (displayId: string, at: number, id: string) => v(request<{ value: QueueView }>("DELETE", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue/${at}?id=${encodeURIComponent(id)}`)),
   queueStart: (displayId: string) => v(request<{ value: { title?: string; pending?: true } }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue/start`, {})),
   queueTonight: (displayId: string, ids?: string[]) => v(request<{ value: { added: number; already: string[] } }>("POST", `/api/admin/tvs/${encodeURIComponent(displayId)}/queue/tonight`, ids ? { ids } : {})),

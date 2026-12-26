@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canDirectPlay, chooseBitrate, effectiveProfile, normaliseServerUrl, PICKABLE_PROFILE_IDS, profileFor, profileFromFormats, redact, serverPath, TV_PROFILES, type TvFormats } from "../src/index.js";
+import { canDirectPlay, chooseBitrate, effectiveProfile, isRokuApp, normaliseServerUrl, PICKABLE_PROFILE_IDS, profileFor, profileFromFormats, redact, serverPath, TV_PROFILES, type TvFormats } from "../src/index.js";
 
 // ------------------------------------------------------------------ server address
 
@@ -208,6 +208,40 @@ test("venuebox: HDR only as its ranges say (SDK 0.18.1)", () => {
   assert.deepEqual(profileFromFormats({ ...den, ranges: ["HDR10Plus", "dovi", "hlg", "sdr", "weird"] }).videoRanges, ["SDR", "HDR10Plus", "DOVI", "HLG"]);
   const dv = canDirectPlay(profileFromFormats({ ...den, ranges: ["sdr", "dovi"] }), { ...file, video: { ...file.video, range: "DOVIWithHDR10" } });
   assert.deepEqual(dv, { ok: true });
+});
+
+test("a Roku TV's Venuebox app (box 0.57.0): per-codec caps, TS HLS, one audio track, no DTS", () => {
+  const roku: TvFormats = { containers: ["mp4", "mkv", "mov", "ts", "hls"], video: ["h264", "hevc"], audio: ["aac", "mp3", "ac3", "eac3", "dts"], maxHeight: 2160, seek: true, passthrough: ["truehd"] };
+  assert.equal(isRokuApp("venuebox", "roku · TCL 55S455"), true);
+  assert.equal(isRokuApp("venuebox", "Android TV"), false);
+  assert.equal(isRokuApp("roku", "3930X"), false, "the Roku's own ECP player isn't the app");
+  const p = profileFromFormats(roku, "venuebox", "roku · TCL 55S455");
+  assert.equal(p.label, "Venuebox Roku app");
+  assert.deepEqual(p.directContainers, ["mp4", "mkv", "mov"], "no bare TS");
+  assert.deepEqual(p.audioCodecs, ["aac", "mp3", "ac3", "eac3"], "no DTS, no passthrough");
+  assert.deepEqual(p.hls, { segment: "ts", videoCodecs: ["hevc", "h264"] }, "TS segments even for HEVC");
+  assert.equal(p.maxHeight, 2160);
+  assert.equal(p.maxBitrate, 40_000_000);
+  assert.equal(p.singleAudio, true);
+  assert.deepEqual(p.codecLimits, { h264: { maxHeight: 1080, maxBitrate: 10_000_000 }, hevc: { maxHeight: 2160, maxBitrate: 40_000_000 } });
+  const hevc4k = { container: "mkv", video: { codec: "hevc", width: 3840, height: 2160 }, audio: { codec: "eac3", channels: 6 }, bitrate: 30_000_000, audioTracks: 1 };
+  assert.deepEqual(canDirectPlay(p, hevc4k), { ok: true });
+  // A 4K H.264 file never goes as it is; nor a 1080p one above 10 Mbit/s; nor one with several audio tracks.
+  const h264 = canDirectPlay(p, { ...hevc4k, video: { codec: "h264", width: 3840, height: 2160 } });
+  assert.ok(!h264.ok && h264.reasons.includes("2160p H264 is above 1080p"), JSON.stringify(h264));
+  const fast = canDirectPlay(p, { ...hevc4k, video: { codec: "h264", width: 1920, height: 1080 }, bitrate: 15_000_000 });
+  assert.ok(!fast.ok && fast.reasons.includes("15 Mbit/s H264 is above 10 Mbit/s"), JSON.stringify(fast));
+  const two = canDirectPlay(p, { ...hevc4k, audioTracks: 2 });
+  assert.ok(!two.ok && two.reasons.includes("several audio tracks"));
+  // An H.264-only Roku: 1080p and 10 Mbit/s in all, whatever it reports.
+  const hd = profileFromFormats({ ...roku, video: ["h264"] }, "venuebox", "roku · 3930X");
+  assert.equal(hd.maxHeight, 1080);
+  assert.equal(hd.maxBitrate, 10_000_000);
+  assert.deepEqual(hd.hls, { segment: "ts", videoCodecs: ["h264"] });
+  // Turning 4K off still works through effectiveProfile.
+  assert.equal(effectiveProfile("venuebox", { allow4k: false }, roku, "venuebox", "roku · TCL").maxHeight, 1080);
+  // Other Venuebox apps aren't touched.
+  assert.equal(profileFromFormats(roku, "venuebox", "Android TV").singleAudio, undefined);
 });
 
 test("formats win whatever the kind (SDK 0.18.2): a screen on the box", () => {

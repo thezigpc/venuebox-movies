@@ -122,6 +122,8 @@ interface Session {
   prefs?: TrackPrefs;
   /** Staff's choice before the queue's first item was looked up. */
   firstChoice?: TrackChoice;
+  /** Staff's audio and subtitles for a movie they put in the queue (by its id), used when it starts. */
+  choices?: Map<string, TrackChoice>;
   /** The picture quality staff asked for (absent: auto). */
   quality?: Quality;
   /** Auto fell back to 1080p for this item (the server was too slow, or the TV refused 4K). */
@@ -246,14 +248,14 @@ export class Player {
   /** The profile a play asks the server for: the TV's type (or a Venuebox app's own formats) with its settings. */
   profile(tv: VideoTv): TvProfile {
     const st = this.o.store.tv(tv.id);
-    return effectiveProfile(this.profileOf(tv).id, { capMbps: st.capMbps, allow4k: st.allow4k }, tv.formats, tv.kind);
+    return effectiveProfile(this.profileOf(tv).id, { capMbps: st.capMbps, allow4k: st.allow4k }, tv.formats, tv.kind, tv.model);
   }
 
   info(tv: VideoTv): TvInfo {
     const st = this.o.store.tv(tv.id);
     const p = this.profileOf(tv);
     // The TV's own maximum (no cap), for the settings page.
-    const top = effectiveProfile(p.id, {}, tv.formats, tv.kind);
+    const top = effectiveProfile(p.id, {}, tv.formats, tv.kind, tv.model);
     return {
       displayId: tv.id,
       name: tv.name,
@@ -344,13 +346,19 @@ export class Player {
 
   /** Titles and posters for the queue view, looked up once per item. */
   private cards = new Map<string, Omit<QueueItem, "at" | "id">>();
+  /** The tracks staff chose for movies in a waiting queue, per TV (moved to the session when it starts). */
+  private waitingChoices = new Map<string, Map<string, TrackChoice>>();
 
   /**
    * Adds a movie (a series: its episodes from the next one up; a collection: its movies) to the
    * end of a TV's queue. A TV with nothing on plays it now: staff asked for it on that TV.
    */
-  async enqueue(displayId: string, itemId: string): Promise<{ title: string; added: number; playing: boolean }> {
+  async enqueue(displayId: string, itemId: string, choice?: TrackChoice): Promise<{ title: string; added: number; playing: boolean }> {
     const s = this.live(displayId);
+    // Tracks chosen on the sheet belong to that one file (a movie or an episode), not a series.
+    const keep = (ids: string[], into: Map<string, TrackChoice>) => {
+      if (choice && Object.keys(choice).length && ids.length === 1) into.set(ids[0]!, choice);
+    };
     if (!s) {
       const tv = (await this.tvs()).find((t) => t.id === displayId) ?? (await this.tvs(true)).find((t) => t.id === displayId);
       if (!tv) throw new PlayError("The box doesn't know that TV, or it can't play videos.", 404);
@@ -362,6 +370,8 @@ export class Player {
       if (!ids.length) throw new PlayError(`${q.label || "That"} is already in the queue.`);
       if (list.length + ids.length > MAX_QUEUE) throw new PlayError(`The queue holds up to ${MAX_QUEUE}: remove something first.`);
       this.waiting.set(displayId, [...list, ...ids]);
+      if (!this.waitingChoices.has(displayId)) this.waitingChoices.set(displayId, new Map());
+      keep(ids, this.waitingChoices.get(displayId)!);
       log.info("player", "added to the waiting queue", { tv: tv.name, title: q.label, items: ids.length });
       return { title: q.label, added: ids.length, playing: false };
     }
@@ -374,6 +384,7 @@ export class Player {
     if (s.queue.length - s.index + ids.length > MAX_QUEUE) throw new PlayError(`The queue holds up to ${MAX_QUEUE}: remove something first.`);
     s.queue.push(...ids);
     s.added = true;
+    keep(ids, (s.choices ??= new Map()));
     log.info("player", "added to the queue", { tv: s.tvName, title: q.label, items: ids.length });
     return { title: q.label, added: ids.length, playing: false };
   }
@@ -389,13 +400,30 @@ export class Player {
     const s = this.live(displayId);
     if (!s) {
       const list = this.waiting.get(displayId) ?? [];
-      const items = await Promise.all(list.slice(0, limit).map(async (id, at) => ({ at, id, ...(await this.card(id)) })));
+      const picks = this.waitingChoices.get(displayId);
+      const items = await Promise.all(list.slice(0, limit).map(async (id, at) => ({ at, id, ...(await this.card(id)), ...(await this.choiceWords(id, picks?.get(id))) })));
       return { label: "Queue", items, more: Math.max(0, list.length - limit), waiting: true };
     }
     const from = s.index + 1;
     const ids = s.queue.slice(from, from + limit);
-    const items = await Promise.all(ids.map(async (id, i) => ({ at: from + i, id, ...(await this.card(id)) })));
+    const items = await Promise.all(ids.map(async (id, i) => ({ at: from + i, id, ...(await this.card(id)), ...(await this.choiceWords(id, s.choices?.get(id))) })));
     return { label: s.added ? "Queue" : s.label, items, more: Math.max(0, s.queue.length - from - limit) };
+  }
+
+  /** A queued movie's picked tracks in words, where they differ from the file's defaults. */
+  private async choiceWords(id: string, choice?: TrackChoice): Promise<{ tracks?: string }> {
+    if (!choice) return {};
+    try {
+      const t = (await this.o.source().item(id)).tracks;
+      if (!t) return {};
+      const short = (label: string) => label.split(" - ")[0]!.trim();
+      const a = choice.audioIndex != null && choice.audioIndex !== t.defaultAudio ? t.audio.find((x) => x.index === choice.audioIndex) : undefined;
+      const sub = choice.subtitleIndex != null ? t.subtitles.find((x) => x.index === choice.subtitleIndex) : undefined;
+      const words = [a ? `${short(a.label)} audio` : "", sub ? `${short(sub.label)} subtitles` : ""].filter(Boolean).join(" · ");
+      return words ? { tracks: words } : {};
+    } catch {
+      return {};
+    }
   }
 
   private async card(id: string): Promise<Omit<QueueItem, "at" | "id">> {
@@ -428,7 +456,7 @@ export class Player {
     const { list, s } = this.queued(displayId, at, id);
     list.splice(at, 1);
     log.info("player", "removed from the queue", { tv: s?.tvName ?? displayId, title: this.cards.get(id)?.title, left: list.length - (s ? s.index + 1 : 0) });
-    if (!s && !list.length) this.waiting.delete(displayId);
+    if (!s && !list.length) this.waiting.delete(displayId), this.waitingChoices.delete(displayId);
   }
 
   /** Moves a queued item up to play next (after the one on, or first when it starts). */
@@ -451,6 +479,7 @@ export class Player {
   /** Lines up nothing more: the waiting queue of every TV goes (closing time). */
   clearWaiting(): void {
     this.waiting.clear();
+    this.waitingChoices.clear();
   }
 
   /** Staff skip to the next item in the queue. */
@@ -499,6 +528,8 @@ export class Player {
     const s: Session = { displayId, tvName: tv.name, originId: itemId, label: q.label, queue: q.ids, index: 0, current: null, ...(Object.keys(choice).length ? { firstChoice: choice } : {}), ...(opts.quality && opts.quality !== "auto" ? { quality: opts.quality } : {}) };
     // A waiting queue on this TV plays after what staff just picked (or is what they started).
     const waiting = this.waiting.get(displayId);
+    const waitingChoices = this.waitingChoices.get(displayId);
+    if (waitingChoices?.size) s.choices = new Map(waitingChoices);
     if (waiting?.length) {
       if (!fromWaiting) {
         const there = new Set(s.queue);
@@ -511,7 +542,7 @@ export class Player {
     log.info("player", fromWaiting ? "starting the queue" : "starting", { tv: tv.name, title: q.label, items: s.queue.length });
     try {
       const r = await this.startCurrent(s, tv, opts.resume !== false);
-      if (this.waiting.get(displayId) === waiting) this.waiting.delete(displayId);
+      if (this.waiting.get(displayId) === waiting) this.waiting.delete(displayId), this.waitingChoices.delete(displayId);
       return r;
     } catch (err) {
       log.warn("player", "didn't start", { tv: tv.name, title: s.pending?.title ?? s.label, err: err instanceof Error ? err.message : String(err) });
@@ -533,6 +564,10 @@ export class Player {
     if (s.firstChoice) {
       s.prefs = prefsFrom(item, s.firstChoice);
       s.firstChoice = undefined;
+    } else if (s.choices?.has(id)) {
+      // Picked on the sheet when it was queued: exactly that, and its languages go on from here.
+      s.prefs = prefsFrom(item, s.choices.get(id)!);
+      s.choices.delete(id);
     }
     const tracks = tracksFor(s.prefs, item);
     // A Roku's built-in player always starts from the beginning (and can't seek); so does a
